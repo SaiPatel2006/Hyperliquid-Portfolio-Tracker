@@ -35,4 +35,5 @@ Hyperliquid is a high-performance L1 decentralized exchange (DEX) specializing i
 3.  Tell Joey you're done :)
 ---
 
+
 > **Disclaimer:** You are NOT required to implement wallet connection (signing) or trade execution. Use the [Hyperliquid API Documentation](https://stats.hyperliquid.xyz/api) as your primary resource.
