@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/theme.dart';
 import '../../../dashboard/presentation/screens/dashboard_screen.dart';
@@ -6,16 +7,10 @@ import '../../../markets/presentation/screens/markets_screen.dart';
 import '../../../portfolio/presentation/screens/portfolio_screen.dart';
 import '../../../settings/presentation/screens/settings_screen.dart';
 import '../../../watchlist/presentation/screens/watchlist_screen.dart';
+import '../providers/shell_providers.dart';
 
-class TradingShellScreen extends StatefulWidget {
+class TradingShellScreen extends ConsumerWidget {
   const TradingShellScreen({super.key});
-
-  @override
-  State<TradingShellScreen> createState() => _TradingShellScreenState();
-}
-
-class _TradingShellScreenState extends State<TradingShellScreen> {
-  int _currentIndex = 0;
 
   static const _screens = [
     DashboardScreen(),
@@ -49,15 +44,17 @@ class _TradingShellScreenState extends State<TradingShellScreen> {
   ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final currentIndex = ref.watch(shellTabIndexProvider);
+
     return Scaffold(
       body: AnimatedSwitcher(
         duration: const Duration(milliseconds: 280),
         switchInCurve: Curves.easeOutCubic,
         switchOutCurve: Curves.easeInCubic,
         child: KeyedSubtree(
-          key: ValueKey(_currentIndex),
-          child: _screens[_currentIndex],
+          key: ValueKey(currentIndex),
+          child: _screens[currentIndex],
         ),
       ),
       bottomNavigationBar: SafeArea(
@@ -78,12 +75,10 @@ class _TradingShellScreenState extends State<TradingShellScreen> {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(24),
             child: BottomNavigationBar(
-              currentIndex: _currentIndex,
+              currentIndex: currentIndex,
               items: _items,
               onTap: (index) {
-                setState(() {
-                  _currentIndex = index;
-                });
+                ref.read(shellTabIndexProvider.notifier).setIndex(index);
               },
             ),
           ),

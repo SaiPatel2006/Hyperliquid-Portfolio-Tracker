@@ -5,6 +5,8 @@ import 'package:intl/intl.dart';
 import '../../../../app/theme.dart';
 import '../../../../shared/presentation/widgets/section_title.dart';
 import '../../../../shared/presentation/widgets/terminal_card.dart';
+import '../../../market/presentation/providers/market_providers.dart';
+import '../../../market/presentation/widgets/asset_detail_sheet.dart';
 import '../../domain/entities/portfolio_position.dart';
 import '../../domain/entities/portfolio_snapshot.dart';
 import '../providers/portfolio_providers.dart';
@@ -123,12 +125,13 @@ class _PortfolioScreenState extends ConsumerState<PortfolioScreen> {
           const _PortfolioHint()
         else
           ref.watch(portfolioSnapshotProvider(submittedAddress)).when(
-            data: (snapshot) {
-              return _PortfolioLoaded(snapshot: snapshot, address: submittedAddress);
-            },
-            loading: () => const _PortfolioLoading(),
-            error: (error, stackTrace) => _PortfolioError(message: error.toString()),
-          ),
+                data: (snapshot) => _PortfolioLoaded(
+                  snapshot: snapshot,
+                  address: submittedAddress,
+                ),
+                loading: () => const _PortfolioLoading(),
+                error: (error, stackTrace) => _PortfolioError(message: error.toString()),
+              ),
       ],
     );
   }
@@ -188,7 +191,7 @@ class _PortfolioError extends StatelessWidget {
   }
 }
 
-class _PortfolioLoaded extends StatelessWidget {
+class _PortfolioLoaded extends ConsumerWidget {
   const _PortfolioLoaded({
     required this.snapshot,
     required this.address,
@@ -198,7 +201,15 @@ class _PortfolioLoaded extends StatelessWidget {
   final String address;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final marketTickers = ref.watch(marketTickersProvider).maybeWhen(
+          data: (tickers) => tickers,
+          orElse: () => const [],
+        );
+    final Map<String, dynamic> marketBySymbol = {
+      for (final ticker in marketTickers) ticker.symbol: ticker,
+    };
+
     return Column(
       children: [
         TerminalCard(
@@ -248,14 +259,14 @@ class _PortfolioLoaded extends StatelessWidget {
               _BarMetric(
                 label: 'MARGIN USAGE',
                 valueLabel: '${snapshot.summary.marginUsagePercent.toStringAsFixed(1)}%',
-                value: (snapshot.summary.marginUsagePercent / 100).clamp(0, 1),
+                value: (snapshot.summary.marginUsagePercent / 100).clamp(0, 1).toDouble(),
                 color: AppColors.warning,
               ),
               const SizedBox(height: 10),
               _BarMetric(
                 label: 'LIQ BUFFER',
                 valueLabel: '${snapshot.summary.liquidationBufferPercent.toStringAsFixed(1)}%',
-                value: (snapshot.summary.liquidationBufferPercent / 100).clamp(0, 1),
+                value: (snapshot.summary.liquidationBufferPercent / 100).clamp(0, 1).toDouble(),
                 color: AppColors.loss,
               ),
               const SizedBox(height: 12),
@@ -280,11 +291,19 @@ class _PortfolioLoaded extends StatelessWidget {
                   ),
                 ],
               ),
+              const SizedBox(height: 8),
+              const Text(
+                'TIP :: tap any open position below for asset-level metrics.',
+                style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+              ),
             ],
           ),
         ),
         const SizedBox(height: 10),
-        _PositionTable(positions: snapshot.positions),
+        _PositionTable(
+          positions: snapshot.positions,
+          marketBySymbol: marketBySymbol,
+        ),
       ],
     );
   }
@@ -293,9 +312,11 @@ class _PortfolioLoaded extends StatelessWidget {
 class _PositionTable extends StatelessWidget {
   const _PositionTable({
     required this.positions,
+    required this.marketBySymbol,
   });
 
   final List<PortfolioPosition> positions;
+  final Map<String, dynamic> marketBySymbol;
 
   @override
   Widget build(BuildContext context) {
@@ -328,29 +349,40 @@ class _PositionTable extends StatelessWidget {
           ...positions.map(
             (position) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      position.symbol,
-                      style: const TextStyle(
-                        color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w700,
+              child: InkWell(
+                onTap: () => showAssetDetailSheet(
+                  context,
+                  symbol: position.symbol,
+                  market: marketBySymbol[position.symbol],
+                  position: position,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: Text(
+                          position.symbol,
+                          style: const TextStyle(
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                    ),
+                      Expanded(child: _ValueCell(position.size.toStringAsFixed(4))),
+                      Expanded(child: _ValueCell(_formatCompactCurrency(position.entryPrice))),
+                      Expanded(child: _ValueCell(_formatCompactCurrency(position.markPrice))),
+                      Expanded(
+                        child: _ValueCell(
+                          _formatSignedCurrency(position.unrealizedPnl),
+                          color: position.isProfit ? AppColors.profit : AppColors.loss,
+                          alignEnd: true,
+                        ),
+                      ),
+                    ],
                   ),
-                  Expanded(child: _ValueCell(position.size.toStringAsFixed(4))),
-                  Expanded(child: _ValueCell(_formatCompactCurrency(position.entryPrice))),
-                  Expanded(child: _ValueCell(_formatCompactCurrency(position.markPrice))),
-                  Expanded(
-                    child: _ValueCell(
-                      _formatSignedCurrency(position.unrealizedPnl),
-                      color: position.isProfit ? AppColors.profit : AppColors.loss,
-                      alignEnd: true,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

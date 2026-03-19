@@ -5,7 +5,7 @@ import 'package:hyperliquid_portfolio_tracker/features/market/domain/entities/ma
 import 'package:hyperliquid_portfolio_tracker/features/market/presentation/providers/market_providers.dart';
 
 void main() {
-  testWidgets('renders dashboard sections', (WidgetTester tester) async {
+  testWidgets('renders wallet-first landing shell', (WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -38,9 +38,9 @@ void main() {
       ),
     );
 
-    expect(find.text('Dashboard'), findsWidgets);
-    expect(find.text('Signal Board'), findsOneWidget);
-    expect(find.text('LIVE'), findsOneWidget);
+    expect(find.text('Hyperliquid Portfolio Terminal'), findsOneWidget);
+    expect(find.text('LIVE TRACKING BOOT'), findsOneWidget);
+    expect(find.text('START TRACKING'), findsOneWidget);
     expect(find.text('Markets'), findsOneWidget);
     expect(find.text('Portfolio'), findsOneWidget);
   });

@@ -3,364 +3,225 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../app/theme.dart';
-import '../../../market/domain/entities/market_ticker.dart';
-import '../../../market/presentation/providers/market_providers.dart';
-import '../../../portfolio/domain/entities/portfolio_snapshot.dart';
-import '../../../portfolio/presentation/providers/portfolio_providers.dart';
-import '../../../../shared/presentation/widgets/section_title.dart';
 import '../../../../shared/presentation/widgets/sparkline.dart';
 import '../../../../shared/presentation/widgets/terminal_card.dart';
+import '../../../market/domain/entities/market_ticker.dart';
+import '../../../market/presentation/providers/market_providers.dart';
+import '../../../portfolio/presentation/providers/portfolio_providers.dart';
+import '../../../shell/presentation/providers/shell_providers.dart';
 
-class DashboardScreen extends ConsumerWidget {
+class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final tickersAsync = ref.watch(marketTickersProvider);
-    final activeWalletAddress = ref.watch(activeWalletAddressProvider);
-    final portfolioAsync = activeWalletAddress == null
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  late final TextEditingController _controller;
+  String? _validationMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    final initialAddress = ref.read(activeWalletAddressProvider);
+    _controller = TextEditingController(text: initialAddress ?? '');
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _startTracking() {
+    final raw = _controller.text.trim();
+    final valid = RegExp(r'^0x[a-fA-F0-9]{40}$').hasMatch(raw);
+
+    setState(() {
+      if (!valid) {
+        _validationMessage = 'Enter a valid 42-character public wallet address.';
+        return;
+      }
+
+      _validationMessage = null;
+      ref.read(activeWalletAddressProvider.notifier).setAddress(raw);
+      ref.read(shellTabIndexProvider.notifier).setIndex(2);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeWallet = ref.watch(activeWalletAddressProvider);
+    final marketTickersAsync = ref.watch(marketTickersProvider);
+    final portfolioAsync = activeWallet == null
         ? null
-        : ref.watch(portfolioSnapshotProvider(activeWalletAddress));
+        : ref.watch(portfolioSnapshotProvider(activeWallet));
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 120),
+      padding: const EdgeInsets.fromLTRB(12, 18, 12, 120),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Dashboard',
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Monitor the tape, wallet equity, and risk in one place.',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
+        Text(
+          'Hyperliquid Portfolio Terminal',
+          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                height: 1.0,
               ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Load a public wallet and monitor equity, risk, and open positions in a live trading workspace.',
+          style: TextStyle(color: AppColors.textSecondary, height: 1.4),
+        ),
+        const SizedBox(height: 14),
+        TerminalCard(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
                 children: [
                   _LiveDot(),
                   SizedBox(width: 8),
                   Text(
-                    'LIVE',
+                    'LIVE TRACKING BOOT',
                     style: TextStyle(
-                      color: AppColors.textPrimary,
-                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w800,
                       letterSpacing: 1.1,
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'PUBLIC WALLET ADDRESS',
+                style: TextStyle(
+                  color: AppColors.textMuted,
+                  fontSize: 12,
+                  letterSpacing: 1.0,
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _controller,
+                style: const TextStyle(
+                  color: AppColors.textPrimary,
+                  fontFamily: 'monospace',
+                ),
+                decoration: const InputDecoration(
+                  hintText: '0x........................................',
+                  helperText: 'Read-only wallet lookup. No signing or trade execution.',
+                ),
+                onSubmitted: (_) => _startTracking(),
+              ),
+              if (_validationMessage != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _validationMessage!,
+                  style: const TextStyle(color: AppColors.warning),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: _startTracking,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: AppColors.background,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      child: const Text('START TRACKING'),
+                    ),
+                  ),
+                ],
+              ),
+              if (activeWallet != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'ACTIVE :: ${_compactAddress(activeWallet)}',
+                  style: const TextStyle(color: AppColors.profit),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        marketTickersAsync.when(
+          data: (tickers) => _LiveTickerStrip(
+            tickers: _topTickers(tickers),
+          ),
+          loading: () => const _LoadingPanel(height: 90),
+          error: (error, stackTrace) => _ErrorPanel(
+            message: 'Unable to load live majors.\n$error',
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: const [
+            Expanded(
+              child: _FeaturePanel(
+                title: 'Net Equity',
+                subtitle: 'Live account value with portfolio summary and withdrawable balance.',
+                accent: AppColors.primary,
+              ),
+            ),
+            SizedBox(width: 10),
+            Expanded(
+              child: _FeaturePanel(
+                title: 'Open Positions',
+                subtitle: 'Tap positions for mark, funding, volume, and liquidation context.',
+                accent: AppColors.profit,
+              ),
+            ),
+            SizedBox(width: 10),
+            Expanded(
+              child: _FeaturePanel(
+                title: 'Risk Monitor',
+                subtitle: 'Margin usage, leverage, and liquidation proximity in one view.',
+                accent: AppColors.warning,
               ),
             ),
           ],
         ),
         const SizedBox(height: 12),
         if (portfolioAsync == null)
-          const _DashboardWalletHint()
+          const _StatusPanel(
+            status: 'idle',
+            latency: 'standby',
+            wallet: 'not loaded',
+          )
         else
           portfolioAsync.when(
-            data: (snapshot) {
-              final address = activeWalletAddress!;
-              return _EquityHeroCard(
-                snapshot: snapshot,
-                address: address,
-              );
-            },
-            loading: () => const _DashboardLoadingCard(),
-            error: (error, stackTrace) => _DashboardErrorCard(message: error.toString()),
-          ),
-        const SizedBox(height: 12),
-        const SectionTitle(
-          title: 'Signal Board',
-          subtitle: 'Top majors with intraday momentum snapshots.',
-        ),
-        const SizedBox(height: 10),
-        tickersAsync.when(
-          data: (tickers) => _TickerStrip(
-            tickers: _topTickers(tickers),
-          ),
-          loading: () => const _TickerLoadingState(),
-          error: (error, stackTrace) => _MarketErrorState(
-            message: error.toString(),
-          ),
-        ),
-        const SizedBox(height: 18),
-        const SectionTitle(
-          title: 'Risk Overview',
-          subtitle: 'Margin pressure and liquidation distance at a glance.',
-        ),
-        const SizedBox(height: 10),
-        if (portfolioAsync == null)
-          const _RiskHintCard()
-        else
-          portfolioAsync.when(
-            data: (snapshot) => _RiskOverviewCard(snapshot: snapshot),
-            loading: () => const _DashboardLoadingCard(),
-            error: (error, stackTrace) => _DashboardErrorCard(message: error.toString()),
+            data: (snapshot) => _StatusPanel(
+              status: 'live',
+              latency: 'low',
+              wallet: _compactAddress(activeWallet!),
+              netEquity: _formatCurrency(snapshot.summary.netEquity),
+              marginUsage: '${snapshot.summary.marginUsagePercent.toStringAsFixed(1)}%',
+              positions: '${snapshot.positions.length}',
+            ),
+            loading: () => const _LoadingPanel(height: 84),
+            error: (error, stackTrace) => _ErrorPanel(
+              message: 'Wallet lookup failed.\n$error',
+            ),
           ),
       ],
     );
   }
 }
 
-class _EquityHeroCard extends StatelessWidget {
-  const _EquityHeroCard({
-    required this.snapshot,
-    required this.address,
-  });
-
-  final PortfolioSnapshot snapshot;
-  final String address;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final openPnl = snapshot.positions.fold<double>(
-      0,
-      (sum, position) => sum + position.unrealizedPnl,
-    );
-
-    return TerminalCard(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Text(
-                'SYS :: ACCOUNT',
-                style: TextStyle(
-                  color: AppColors.primary,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.1,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                _compactAddress(address),
-                style: const TextStyle(color: AppColors.textMuted),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            _formatPrice(snapshot.summary.netEquity),
-            style: theme.textTheme.displaySmall?.copyWith(
-              fontWeight: FontWeight.w800,
-              letterSpacing: -1.2,
-            ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'TOTAL NET EQUITY',
-            style: TextStyle(color: AppColors.textMuted),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              _MetricPill(
-                label: 'Open PnL',
-                value: _formatSignedCurrency(openPnl),
-                valueColor: openPnl >= 0 ? AppColors.profit : AppColors.loss,
-              ),
-              _MetricPill(
-                label: 'Withdrawable',
-                value: _formatPrice(snapshot.summary.withdrawable),
-              ),
-              _MetricPill(
-                label: 'Margin Usage',
-                value: '${snapshot.summary.marginUsagePercent.toStringAsFixed(1)}%',
-                valueColor: AppColors.warning,
-              ),
-              _MetricPill(
-                label: 'Leverage',
-                value: '${snapshot.summary.leverage.toStringAsFixed(2)}x',
-                valueColor: AppColors.accent,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MetricPill extends StatelessWidget {
-  const _MetricPill({
-    required this.label,
-    required this.value,
-    this.valueColor = AppColors.textPrimary,
-  });
-
-  final String label;
-  final String value;
-  final Color valueColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minWidth: 128),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceAlt,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              color: AppColors.textMuted,
-              fontSize: 12,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(
-              color: valueColor,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TickerStrip extends StatelessWidget {
-  const _TickerStrip({
+class _LiveTickerStrip extends StatelessWidget {
+  const _LiveTickerStrip({
     required this.tickers,
   });
 
   final List<MarketTicker> tickers;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: tickers
-          .map(
-            (ticker) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: TerminalCard(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            ticker.symbol,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _formatPrice(ticker.lastPrice),
-                            style: const TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(
-                      width: 92,
-                      child: Sparkline(
-                        points: ticker.buildSparkline(),
-                        color: ticker.isPositive ? AppColors.profit : AppColors.loss,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Text(
-                      _formatPercent(ticker.changePercent),
-                      style: TextStyle(
-                        color: ticker.isPositive ? AppColors.profit : AppColors.loss,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          )
-          .toList(),
-    );
-  }
-}
-
-class _TickerLoadingState extends StatelessWidget {
-  const _TickerLoadingState();
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: List.generate(
-        3,
-        (index) => const Padding(
-          padding: EdgeInsets.only(bottom: 12),
-          child: TerminalCard(
-            child: SizedBox(height: 72),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MarketErrorState extends StatelessWidget {
-  const _MarketErrorState({
-    required this.message,
-  });
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return TerminalCard(
-      child: Text(
-        'Unable to load market data.\n$message',
-        style: const TextStyle(color: AppColors.textSecondary),
-      ),
-    );
-  }
-}
-
-class _RiskOverviewCard extends StatelessWidget {
-  const _RiskOverviewCard({
-    required this.snapshot,
-  });
-
-  final PortfolioSnapshot snapshot;
 
   @override
   Widget build(BuildContext context) {
@@ -369,41 +230,62 @@ class _RiskOverviewCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: _RiskGauge(
-                  label: 'Margin Usage',
-                  value: '${snapshot.summary.marginUsagePercent.toStringAsFixed(1)}%',
-                  progress: (snapshot.summary.marginUsagePercent / 100).clamp(0, 1),
-                  color: AppColors.warning,
+          const Text(
+            'LIVE MAJORS',
+            style: TextStyle(
+              color: AppColors.accent,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.0,
+            ),
+          ),
+          const SizedBox(height: 10),
+          ...tickers.map(
+            (ticker) {
+              final changeColor = ticker.isPositive ? AppColors.profit : AppColors.loss;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 44,
+                      child: Text(
+                        ticker.symbol,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 110,
+                      child: Text(
+                        _formatCompactCurrency(ticker.lastPrice),
+                        style: const TextStyle(color: AppColors.textSecondary),
+                      ),
+                    ),
+                    Expanded(
+                      child: SizedBox(
+                        height: 28,
+                        child: Sparkline(
+                          points: ticker.buildSparkline(),
+                          color: changeColor,
+                          height: 28,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: 64,
+                      child: Text(
+                        _formatPercent(ticker.changePercent),
+                        textAlign: TextAlign.end,
+                        style: TextStyle(
+                          color: changeColor,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              SizedBox(width: 12),
-              Expanded(
-                child: _RiskGauge(
-                  label: 'Liq. Proximity',
-                  value: '${snapshot.summary.liquidationBufferPercent.toStringAsFixed(1)}%',
-                  progress: (snapshot.summary.liquidationBufferPercent / 100).clamp(0, 1),
-                  color: AppColors.loss,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _RiskSummaryRow(
-            label: 'Cross Leverage',
-            value: '${snapshot.summary.leverage.toStringAsFixed(2)}x',
-          ),
-          const SizedBox(height: 8),
-          _RiskSummaryRow(
-            label: 'Margin Used',
-            value: _formatPrice(snapshot.summary.marginUsed),
-          ),
-          const SizedBox(height: 8),
-          _RiskSummaryRow(
-            label: 'Open Positions',
-            value: '${snapshot.positions.length}',
+              );
+            },
           ),
         ],
       ),
@@ -411,111 +293,98 @@ class _RiskOverviewCard extends StatelessWidget {
   }
 }
 
-class _RiskGauge extends StatelessWidget {
-  const _RiskGauge({
-    required this.label,
-    required this.value,
-    required this.progress,
-    required this.color,
+class _FeaturePanel extends StatelessWidget {
+  const _FeaturePanel({
+    required this.title,
+    required this.subtitle,
+    required this.accent,
   });
 
-  final String label;
-  final String value;
-  final double progress;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(color: AppColors.textSecondary),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          value,
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 10),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(2),
-          child: LinearProgressIndicator(
-            value: progress,
-            minHeight: 10,
-            backgroundColor: AppColors.surfaceAlt,
-            valueColor: AlwaysStoppedAnimation<Color>(color),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _DashboardWalletHint extends StatelessWidget {
-  const _DashboardWalletHint();
-
-  @override
-  Widget build(BuildContext context) {
-    return const TerminalCard(
-      padding: EdgeInsets.all(14),
-      child: Text(
-        'Load a wallet in the Portfolio tab to populate live account equity and risk metrics here.',
-        style: TextStyle(color: AppColors.textSecondary),
-      ),
-    );
-  }
-}
-
-class _RiskHintCard extends StatelessWidget {
-  const _RiskHintCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return const TerminalCard(
-      padding: EdgeInsets.all(14),
-      child: Text(
-        'Risk bars will activate after a wallet address is loaded.',
-        style: TextStyle(color: AppColors.textSecondary),
-      ),
-    );
-  }
-}
-
-class _DashboardLoadingCard extends StatelessWidget {
-  const _DashboardLoadingCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return const TerminalCard(
-      padding: EdgeInsets.all(14),
-      child: SizedBox(height: 92),
-    );
-  }
-}
-
-class _DashboardErrorCard extends StatelessWidget {
-  const _DashboardErrorCard({
-    required this.message,
-  });
-
-  final String message;
+  final String title;
+  final String subtitle;
+  final Color accent;
 
   @override
   Widget build(BuildContext context) {
     return TerminalCard(
-      padding: const EdgeInsets.all(14),
-      child: Text(
-        'Unable to load wallet metrics.\n$message',
-        style: const TextStyle(color: AppColors.loss),
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              color: accent,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            subtitle,
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              height: 1.35,
+              fontSize: 12,
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _RiskSummaryRow extends StatelessWidget {
-  const _RiskSummaryRow({
+class _StatusPanel extends StatelessWidget {
+  const _StatusPanel({
+    required this.status,
+    required this.latency,
+    required this.wallet,
+    this.netEquity = 'n/a',
+    this.marginUsage = 'n/a',
+    this.positions = 'n/a',
+  });
+
+  final String status;
+  final String latency;
+  final String wallet;
+  final String netEquity;
+  final String marginUsage;
+  final String positions;
+
+  @override
+  Widget build(BuildContext context) {
+    return TerminalCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'SYSTEM STATUS',
+            style: TextStyle(
+              color: AppColors.primary,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.0,
+            ),
+          ),
+          const SizedBox(height: 10),
+          _StatusRow(label: 'feed', value: status),
+          const SizedBox(height: 6),
+          _StatusRow(label: 'latency', value: latency),
+          const SizedBox(height: 6),
+          _StatusRow(label: 'wallet', value: wallet),
+          const SizedBox(height: 6),
+          _StatusRow(label: 'net_equity', value: netEquity),
+          const SizedBox(height: 6),
+          _StatusRow(label: 'margin_usage', value: marginUsage),
+          const SizedBox(height: 6),
+          _StatusRow(label: 'positions', value: positions),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusRow extends StatelessWidget {
+  const _StatusRow({
     required this.label,
     required this.value,
   });
@@ -527,16 +396,59 @@ class _RiskSummaryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Text(
-          label,
-          style: const TextStyle(color: AppColors.textSecondary),
+        SizedBox(
+          width: 104,
+          child: Text(
+            label,
+            style: const TextStyle(color: AppColors.textMuted),
+          ),
         ),
-        const Spacer(),
-        Text(
-          value,
-          style: const TextStyle(fontWeight: FontWeight.w700),
+        const Text(': ', style: TextStyle(color: AppColors.textMuted)),
+        Expanded(
+          child: Text(
+            value,
+            style: const TextStyle(
+              color: AppColors.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
         ),
       ],
+    );
+  }
+}
+
+class _LoadingPanel extends StatelessWidget {
+  const _LoadingPanel({
+    required this.height,
+  });
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return TerminalCard(
+      padding: const EdgeInsets.all(12),
+      child: SizedBox(height: height),
+    );
+  }
+}
+
+class _ErrorPanel extends StatelessWidget {
+  const _ErrorPanel({
+    required this.message,
+  });
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return TerminalCard(
+      padding: const EdgeInsets.all(12),
+      child: Text(
+        message,
+        style: const TextStyle(color: AppColors.loss),
+      ),
     );
   }
 }
@@ -547,18 +459,11 @@ class _LiveDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 9,
-      height: 9,
+      width: 8,
+      height: 8,
       decoration: const BoxDecoration(
         color: AppColors.profit,
         shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.profit,
-            blurRadius: 10,
-            spreadRadius: 1,
-          ),
-        ],
       ),
     );
   }
@@ -571,26 +476,21 @@ List<MarketTicker> _topTickers(List<MarketTicker> tickers) {
   return filtered;
 }
 
-String _formatPrice(double value) {
+String _compactAddress(String address) {
+  if (address.length < 10) return address;
+  return '${address.substring(0, 6)}...${address.substring(address.length - 4)}';
+}
+
+String _formatCurrency(double value) {
+  return NumberFormat.currency(symbol: '\$', decimalDigits: 2).format(value);
+}
+
+String _formatCompactCurrency(double value) {
   final decimals = value >= 1000 ? 2 : value >= 1 ? 3 : 4;
-  final formatter = NumberFormat.currency(
-    symbol: '\$',
-    decimalDigits: decimals,
-  );
-  return formatter.format(value);
+  return NumberFormat.currency(symbol: '\$', decimalDigits: decimals).format(value);
 }
 
 String _formatPercent(double value) {
   final sign = value >= 0 ? '+' : '';
   return '$sign${value.toStringAsFixed(2)}%';
-}
-
-String _formatSignedCurrency(double value) {
-  final sign = value >= 0 ? '+' : '-';
-  return '$sign${NumberFormat.currency(symbol: '\$', decimalDigits: 2).format(value.abs())}';
-}
-
-String _compactAddress(String address) {
-  if (address.length < 10) return address;
-  return '${address.substring(0, 6)}...${address.substring(address.length - 4)}';
 }
