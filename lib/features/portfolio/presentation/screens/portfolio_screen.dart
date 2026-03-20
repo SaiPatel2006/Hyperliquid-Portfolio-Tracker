@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -90,6 +92,7 @@ class _PortfolioScreenState extends ConsumerState<PortfolioScreen> {
         const SectionTitle(
           title: 'Portfolio',
           subtitle: 'Read-only clearinghouse state with terminal-style scanning.',
+          trailing: Icon(Icons.account_balance_wallet_rounded, color: AppColors.accent),
         ),
         const SizedBox(height: 10),
         TerminalCard(
@@ -361,13 +364,20 @@ class _PortfolioLoadedState extends ConsumerState<_PortfolioLoaded> {
                     ),
                   ),
                   Expanded(
-                    child: Text(
-                      'LEV ${snapshot.summary.leverage.toStringAsFixed(2)}x',
-                      textAlign: TextAlign.right,
-                      style: const TextStyle(
-                        color: AppColors.accent,
-                        fontWeight: FontWeight.w700,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          'LEV ${snapshot.summary.leverage.toStringAsFixed(2)}x',
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(
+                            color: AppColors.accent,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        _PortfolioHealthDial(snapshot: snapshot),
+                      ],
                     ),
                   ),
                 ],
@@ -587,6 +597,102 @@ class _PositionSortChip extends StatelessWidget {
       selected: selected,
       onSelected: (_) => onTap(),
     );
+  }
+}
+
+class _PortfolioHealthDial extends StatelessWidget {
+  const _PortfolioHealthDial({
+    required this.snapshot,
+  });
+
+  final PortfolioSnapshot snapshot;
+
+  @override
+  Widget build(BuildContext context) {
+    final riskValue = _riskValue(snapshot);
+    final color = _riskColor(snapshot);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        SizedBox(
+          width: 64,
+          height: 64,
+          child: CustomPaint(
+            painter: _DialPainter(
+              progress: riskValue,
+              color: color,
+            ),
+            child: Center(
+              child: Text(
+                '${(riskValue * 100).round()}',
+                style: TextStyle(
+                  color: color,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'HEALTH',
+          style: TextStyle(
+            color: color,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.0,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DialPainter extends CustomPainter {
+  const _DialPainter({
+    required this.progress,
+    required this.color,
+  });
+
+  final double progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = math.min(size.width, size.height) / 2 - 4;
+    final base = Paint()
+      ..color = AppColors.border
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6
+      ..strokeCap = StrokeCap.round;
+    final active = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      math.pi * 0.75,
+      math.pi * 1.5,
+      false,
+      base,
+    );
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      math.pi * 0.75,
+      math.pi * 1.5 * progress.clamp(0, 1),
+      false,
+      active,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _DialPainter oldDelegate) {
+    return oldDelegate.progress != progress || oldDelegate.color != color;
   }
 }
 
@@ -842,4 +948,10 @@ Color _riskColor(PortfolioSnapshot snapshot) {
     'MED' => AppColors.warning,
     _ => AppColors.profit,
   };
+}
+
+double _riskValue(PortfolioSnapshot snapshot) {
+  final marginRisk = (snapshot.summary.marginUsagePercent / 100).clamp(0, 1).toDouble();
+  final liqSafety = (snapshot.summary.liquidationBufferPercent / 100).clamp(0, 1).toDouble();
+  return ((1 - marginRisk) * 0.55 + liqSafety * 0.45).clamp(0, 1);
 }

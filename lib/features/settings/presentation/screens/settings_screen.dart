@@ -19,6 +19,7 @@ class SettingsScreen extends ConsumerWidget {
         const SectionTitle(
           title: 'Settings',
           subtitle: 'Theme, density, and surface behavior for the terminal shell.',
+          trailing: Icon(Icons.tune_rounded),
         ),
         const SizedBox(height: 12),
         TerminalCard(

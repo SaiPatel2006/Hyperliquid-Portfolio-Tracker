@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../shared/presentation/widgets/connection_badge.dart';
 import '../../../../shared/presentation/widgets/price_flash_text.dart';
 import '../../../../shared/presentation/widgets/section_title.dart';
 import '../../../../shared/presentation/widgets/sparkline.dart';
@@ -46,43 +47,19 @@ class _MarketsScreenState extends ConsumerState<MarketsScreen> {
     final topGainers = ref.watch(topGainersProvider);
     final topLosers = ref.watch(topLosersProvider);
     final highestVolume = ref.watch(highestVolumeProvider);
+    final breadth = ref.watch(marketBreadthProvider);
     final connectionStatus = ref.watch(marketConnectionStatusProvider);
+    final alerts = ref.watch(marketAlertsProvider);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 120),
       children: [
-        const SectionTitle(
+        SectionTitle(
           title: 'Markets',
           subtitle: 'Search, sort, and star symbols into your watchlist.',
+          trailing: ConnectionBadge(status: connectionStatus),
         ),
         const SizedBox(height: 6),
-        TerminalCard(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              const Text(
-                'FEED',
-                style: TextStyle(
-                  color: AppColors.textMuted,
-                  letterSpacing: 1.0,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                connectionStatus.toUpperCase(),
-                style: TextStyle(
-                  color: switch (connectionStatus) {
-                    'connected' => AppColors.profit,
-                    'syncing' => AppColors.warning,
-                    _ => AppColors.loss,
-                  },
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
         TerminalCard(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -131,22 +108,13 @@ class _MarketsScreenState extends ConsumerState<MarketsScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        _MoversPanel(
-          title: 'Top Gainers',
-          tickers: topGainers,
-          accent: AppColors.profit,
-        ),
+        _AlertsPanel(alerts: alerts),
         const SizedBox(height: 12),
-        _MoversPanel(
-          title: 'Top Losers',
-          tickers: topLosers,
-          accent: AppColors.loss,
-        ),
-        const SizedBox(height: 12),
-        _MoversPanel(
-          title: 'Highest Volume',
-          tickers: highestVolume,
-          accent: AppColors.primary,
+        _MarketPulseBoard(
+          topGainers: topGainers,
+          topLosers: topLosers,
+          highestVolume: highestVolume,
+          breadth: breadth,
         ),
         const SizedBox(height: 12),
         marketsAsync.when(
@@ -231,6 +199,61 @@ class _MarketsScreenState extends ConsumerState<MarketsScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _AlertsPanel extends StatelessWidget {
+  const _AlertsPanel({
+    required this.alerts,
+  });
+
+  final List<MarketAlert> alerts;
+
+  @override
+  Widget build(BuildContext context) {
+    return TerminalCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'MARKET ALERTS',
+            style: TextStyle(
+              color: AppColors.warning,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.0,
+            ),
+          ),
+          const SizedBox(height: 10),
+          ...alerts.map(
+            (alert) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    margin: const EdgeInsets.only(top: 4),
+                    decoration: BoxDecoration(
+                      color: alert.color,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      alert.message,
+                      style: const TextStyle(color: AppColors.textSecondary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -364,16 +387,18 @@ class _MarketRow extends StatelessWidget {
   }
 }
 
-class _MoversPanel extends StatelessWidget {
-  const _MoversPanel({
-    required this.title,
-    required this.tickers,
-    required this.accent,
+class _MarketPulseBoard extends StatelessWidget {
+  const _MarketPulseBoard({
+    required this.topGainers,
+    required this.topLosers,
+    required this.highestVolume,
+    required this.breadth,
   });
 
-  final String title;
-  final List<MarketTicker> tickers;
-  final Color accent;
+  final List<MarketTicker> topGainers;
+  final List<MarketTicker> topLosers;
+  final List<MarketTicker> highestVolume;
+  final MarketBreadth breadth;
 
   @override
   Widget build(BuildContext context) {
@@ -382,51 +407,192 @@ class _MoversPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title.toUpperCase(),
+          const Text(
+            'MARKET PULSE',
             style: TextStyle(
-              color: accent,
+              color: AppColors.accent,
               fontWeight: FontWeight.w700,
               letterSpacing: 1.0,
             ),
           ),
           const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              _PulseStat(
+                label: 'Advancers',
+                value: '${breadth.advancers}',
+                color: AppColors.profit,
+              ),
+              _PulseStat(
+                label: 'Decliners',
+                value: '${breadth.decliners}',
+                color: AppColors.loss,
+              ),
+              _PulseStat(
+                label: 'Flat',
+                value: '${breadth.flat}',
+                color: AppColors.textSecondary,
+              ),
+              _PulseStat(
+                label: 'Avg Change',
+                value: _formatMarketPercent(breadth.averageChange),
+                color: breadth.averageChange >= 0 ? AppColors.profit : AppColors.loss,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _MoverColumn(
+                  title: 'Leaders',
+                  accent: AppColors.profit,
+                  tickers: topGainers,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _MoverColumn(
+                  title: 'Laggers',
+                  accent: AppColors.loss,
+                  tickers: topLosers,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _MoverColumn(
+                  title: 'Volume',
+                  accent: AppColors.primary,
+                  tickers: highestVolume,
+                  useVolume: true,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MoverColumn extends StatelessWidget {
+  const _MoverColumn({
+    required this.title,
+    required this.accent,
+    required this.tickers,
+    this.useVolume = false,
+  });
+
+  final String title;
+  final Color accent;
+  final List<MarketTicker> tickers;
+  final bool useVolume;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.06),
+        border: Border.all(color: accent.withValues(alpha: 0.28)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title.toUpperCase(),
+            style: TextStyle(
+              color: accent,
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
+              letterSpacing: 1.0,
+            ),
+          ),
+          const SizedBox(height: 8),
           if (tickers.isEmpty)
             const Text(
-              'Waiting for market data...',
-              style: TextStyle(color: AppColors.textSecondary),
+              'Waiting...',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
             )
           else
-            ...tickers.map(
+            ...tickers.take(4).map(
               (ticker) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
+                padding: const EdgeInsets.only(bottom: 7),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(
-                      width: 52,
-                      child: Text(
-                        ticker.symbol,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    Expanded(
-                      child: PriceFlashText(
-                        value: ticker.lastPrice,
-                        text: _formatMarketPrice(ticker.lastPrice),
-                        style: const TextStyle(color: AppColors.textSecondary),
-                      ),
-                    ),
                     Text(
-                      _formatMarketPercent(ticker.changePercent),
+                      ticker.symbol,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      useVolume
+                          ? _formatCompactNumber(ticker.volume24h)
+                          : _formatMarketPercent(ticker.changePercent),
                       style: TextStyle(
-                        color: ticker.isPositive ? AppColors.profit : AppColors.loss,
+                        color: useVolume
+                            ? AppColors.primary
+                            : ticker.isPositive
+                                ? AppColors.profit
+                                : AppColors.loss,
                         fontWeight: FontWeight.w700,
+                        fontSize: 12,
                       ),
                     ),
                   ],
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PulseStat extends StatelessWidget {
+  const _PulseStat({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 90),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              color: AppColors.textMuted,
+              fontSize: 11,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
         ],
       ),
     );
@@ -500,4 +666,17 @@ String _formatMarketPrice(double value) {
 String _formatMarketPercent(double value) {
   final sign = value >= 0 ? '+' : '';
   return '$sign${value.toStringAsFixed(2)}%';
+}
+
+String _formatCompactNumber(double value) {
+  if (value.abs() >= 1000000000) {
+    return '${(value / 1000000000).toStringAsFixed(2)}B';
+  }
+  if (value.abs() >= 1000000) {
+    return '${(value / 1000000).toStringAsFixed(2)}M';
+  }
+  if (value.abs() >= 1000) {
+    return '${(value / 1000).toStringAsFixed(2)}K';
+  }
+  return value.toStringAsFixed(0);
 }

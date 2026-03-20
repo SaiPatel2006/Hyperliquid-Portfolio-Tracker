@@ -24,6 +24,7 @@ class WatchlistScreen extends ConsumerWidget {
         const SectionTitle(
           title: 'Watchlist',
           subtitle: 'Starred symbols from Markets land here automatically.',
+          trailing: Icon(Icons.star_rounded, color: AppColors.warning),
         ),
         const SizedBox(height: 10),
         if (watchlist.isEmpty)

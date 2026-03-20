@@ -24,6 +24,7 @@ Mobile-first Flutter app for tracking a public Hyperliquid wallet with live mark
 - Flutter
 - Riverpod
 - Dio
+- `shared_preferences`
 - `web_socket_channel`
 - `intl`
 
@@ -140,34 +141,101 @@ lib/
 - UI is split into smaller widgets and cards to keep rebuilds manageable
 - Compact markets mode reduces visual weight and makes the list easier to scan under rapid updates
 
-## Running The App
+## Setup Instructions
 
-From the project root:
+### Prerequisites
+
+- Flutter SDK installed
+- Dart SDK installed with Flutter
+- Google Chrome for the quickest local preview
+- Optional:
+  - Xcode for iOS simulator
+  - Android Studio / Android SDK for Android emulator
+
+### 1. Clone the project
+
+```bash
+git clone <your-repo-url>
+cd plutus-sai-take-home
+```
+
+### 2. Install dependencies
+
+```bash
+flutter pub get
+```
+
+If your local Flutter install needs a temporary config path, you can use:
 
 ```bash
 XDG_CONFIG_HOME=/tmp/codex-flutter-config flutter pub get
+```
+
+### 3. Run the app in Chrome
+
+```bash
+flutter run -d chrome
+```
+
+If needed in restricted environments:
+
+```bash
 XDG_CONFIG_HOME=/tmp/codex-flutter-config flutter run -d chrome
 ```
 
-For local verification:
+### 4. Run checks
+
+```bash
+flutter analyze
+flutter test
+```
+
+If needed in restricted environments:
 
 ```bash
 XDG_CONFIG_HOME=/tmp/codex-flutter-config flutter analyze
 XDG_CONFIG_HOME=/tmp/codex-flutter-config flutter test
 ```
 
+### 5. Optional iOS setup
+
+If you want to run the app on iOS simulator:
+
+1. Install full Xcode from the App Store
+2. Open Xcode once and complete first-run setup
+3. Install an iOS simulator runtime in `Xcode > Settings > Platforms`
+4. Run:
+
+```bash
+sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
+sudo xcodebuild -runFirstLaunch
+sudo xcodebuild -license
+open -a Simulator
+flutter run
+```
+
+### 6. Optional Android setup
+
+1. Install Android Studio
+2. Install an Android SDK + emulator device
+3. Run:
+
+```bash
+flutter devices
+flutter run
+```
+
 ## Known Limitations
 
 - Live market prices currently use Hyperliquid mid prices from `allMids`, not trade-last price
-- Settings are in-memory only and do not persist across app restarts yet
-- UI update flashes for price changes are still minimal
+- Market alerts and heatmap are derived client-side from the streamed market snapshot, not a dedicated alerting backend
+- UI update flashes are lightweight and intentionally subtle rather than full terminal-style animations
 - Wallet validation is format-based first; some wallet states may still need deeper empty-state refinement
 - iOS simulator setup depends on local Xcode simulator runtimes being installed
 
 ## If I Had More Time
 
-- Persist settings and watchlist locally
-- Add animated price flashes and more terminal-style live update feedback
+- Add stronger terminal-style animations for connection state, price ticks, and alert transitions
 - Add richer risk analytics and liquidation visualizations
 - Add historical per-asset charts instead of only compact sparklines
 - Improve wallet onboarding with saved recent addresses and demo addresses
