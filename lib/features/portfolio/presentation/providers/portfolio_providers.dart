@@ -17,6 +17,12 @@ final portfolioSnapshotProvider =
   return repository.getPortfolioSnapshot(address);
 });
 
+final activePortfolioSnapshotProvider = FutureProvider<PortfolioSnapshot?>((ref) async {
+  final address = ref.watch(activeWalletAddressProvider);
+  if (address == null) return null;
+  return ref.watch(portfolioSnapshotProvider(address).future);
+});
+
 class ActiveWalletAddressNotifier extends Notifier<String?> {
   @override
   String? build() => null;

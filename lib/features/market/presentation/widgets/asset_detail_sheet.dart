@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../app/theme.dart';
 import '../../../../shared/presentation/widgets/sparkline.dart';
 import '../../../../shared/presentation/widgets/terminal_card.dart';
+import '../../presentation/providers/market_providers.dart';
 import '../../../portfolio/domain/entities/portfolio_position.dart';
 import '../../domain/entities/market_ticker.dart';
 
@@ -13,10 +15,12 @@ Future<void> showAssetDetailSheet(
   MarketTicker? market,
   PortfolioPosition? position,
 }) {
+  final theme = Theme.of(context);
+
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: AppColors.surface,
+    backgroundColor: theme.colorScheme.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(10)),
     ),
@@ -28,7 +32,7 @@ Future<void> showAssetDetailSheet(
   );
 }
 
-class AssetDetailSheet extends StatelessWidget {
+class AssetDetailSheet extends ConsumerStatefulWidget {
   const AssetDetailSheet({
     super.key,
     required this.symbol,
@@ -41,9 +45,63 @@ class AssetDetailSheet extends StatelessWidget {
   final PortfolioPosition? position;
 
   @override
+  ConsumerState<AssetDetailSheet> createState() => _AssetDetailSheetState();
+}
+
+class _AssetDetailSheetState extends ConsumerState<AssetDetailSheet> {
+  bool _showLiveTape = false;
+
+  @override
   Widget build(BuildContext context) {
-    final isPositive = market?.isPositive ?? position?.isProfit ?? true;
+    final liveMarket = ref.watch(marketTickerMapProvider)[widget.symbol] ?? widget.market;
+    final position = widget.position;
+    final symbol = widget.symbol;
+    final isPositive = liveMarket?.isPositive ?? position?.isProfit ?? true;
     final changeColor = isPositive ? AppColors.profit : AppColors.loss;
+    final metrics = <Widget>[
+      if (position != null)
+        _DetailMetric(
+          label: 'SIZE',
+          value: position.size.toStringAsFixed(4),
+          color: AppColors.textPrimary,
+        ),
+      if (position != null)
+        _DetailMetric(
+          label: 'ENTRY',
+          value: _formatCompactCurrency(position.entryPrice),
+          color: AppColors.textPrimary,
+        ),
+      if (liveMarket != null)
+        _DetailMetric(
+          label: 'VOLUME 24H',
+          value: _formatAbbrev(liveMarket.volume24h),
+          color: AppColors.primary,
+        ),
+      if (liveMarket?.openInterest != null)
+        _DetailMetric(
+          label: 'OPEN INT',
+          value: _formatAbbrev(liveMarket!.openInterest!),
+          color: AppColors.accent,
+        ),
+      if (liveMarket?.fundingRate != null)
+        _DetailMetric(
+          label: 'FUNDING',
+          value: '${liveMarket!.fundingRate!.toStringAsFixed(4)}%',
+          color: AppColors.warning,
+        ),
+      if (position?.liquidationPrice != null)
+        _DetailMetric(
+          label: 'LIQ PX',
+          value: _formatCompactCurrency(position!.liquidationPrice!),
+          color: AppColors.loss,
+        ),
+      if (position != null)
+        _DetailMetric(
+          label: 'MARGIN USED',
+          value: _formatCurrency(position.marginUsed),
+          color: AppColors.warning,
+        ),
+    ];
 
     return SafeArea(
       top: false,
@@ -77,9 +135,9 @@ class AssetDetailSheet extends StatelessWidget {
                 const Spacer(),
                 if (position != null)
                   Text(
-                    _formatSignedCurrency(position!.unrealizedPnl),
+                    _formatSignedCurrency(position.unrealizedPnl),
                     style: TextStyle(
-                      color: position!.isProfit ? AppColors.profit : AppColors.loss,
+                      color: position.isProfit ? AppColors.profit : AppColors.loss,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -97,7 +155,7 @@ class AssetDetailSheet extends StatelessWidget {
                         child: _DetailMetric(
                           label: 'MARK',
                           value: _formatCompactCurrency(
-                            market?.lastPrice ?? position?.markPrice ?? 0,
+                            liveMarket?.lastPrice ?? position?.markPrice ?? 0,
                           ),
                           color: AppColors.textPrimary,
                         ),
@@ -105,9 +163,9 @@ class AssetDetailSheet extends StatelessWidget {
                       Expanded(
                         child: _DetailMetric(
                           label: '24H',
-                          value: market == null
-                              ? 'N/A'
-                              : _formatMarketPercent(market!.changePercent),
+                          value: liveMarket == null
+                              ? _formatSignedCurrency(position?.unrealizedPnl ?? 0)
+                              : _formatMarketPercent(liveMarket.changePercent),
                           color: changeColor,
                         ),
                       ),
@@ -118,89 +176,147 @@ class AssetDetailSheet extends StatelessWidget {
                     height: 56,
                     width: double.infinity,
                     child: Sparkline(
-                      points: market?.buildSparkline() ?? const [1, 1.1, 1.2, 1.1, 1.3, 1.5, 1.4],
+                      points: liveMarket?.buildSparkline() ??
+                          const [1, 1.1, 1.2, 1.1, 1.3, 1.5, 1.4],
                       color: changeColor,
                       height: 56,
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _DetailMetric(
-                          label: 'SIZE',
-                          value: position == null ? 'N/A' : position!.size.toStringAsFixed(4),
-                          color: AppColors.textPrimary,
-                        ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        setState(() {
+                          _showLiveTape = !_showLiveTape;
+                        });
+                      },
+                      icon: Icon(
+                        _showLiveTape ? Icons.visibility_off_outlined : Icons.graphic_eq_rounded,
+                        size: 16,
                       ),
-                      Expanded(
-                        child: _DetailMetric(
-                          label: 'ENTRY',
-                          value: position == null
-                              ? 'N/A'
-                              : _formatCompactCurrency(position!.entryPrice),
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _DetailMetric(
-                          label: 'VOLUME 24H',
-                          value: market == null ? 'N/A' : _formatAbbrev(market!.volume24h),
-                          color: AppColors.primary,
-                        ),
-                      ),
-                      Expanded(
-                        child: _DetailMetric(
-                          label: 'OPEN INT',
-                          value: market?.openInterest == null
-                              ? 'N/A'
-                              : _formatAbbrev(market!.openInterest!),
-                          color: AppColors.accent,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _DetailMetric(
-                          label: 'FUNDING',
-                          value: market?.fundingRate == null
-                              ? 'N/A'
-                              : '${market!.fundingRate!.toStringAsFixed(4)}%',
-                          color: AppColors.warning,
-                        ),
-                      ),
-                      Expanded(
-                        child: _DetailMetric(
-                          label: 'LIQ PX',
-                          value: position?.liquidationPrice == null
-                              ? 'N/A'
-                              : _formatCompactCurrency(position!.liquidationPrice!),
-                          color: AppColors.loss,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (position != null) ...[
-                    const SizedBox(height: 12),
-                    _DetailMetric(
-                      label: 'MARGIN USED',
-                      value: _formatCurrency(position!.marginUsed),
-                      color: AppColors.warning,
+                      label: Text(_showLiveTape ? 'HIDE LIVE TAPE' : 'SHOW LIVE TAPE'),
                     ),
+                  ),
+                  if (_showLiveTape) ...[
+                    const SizedBox(height: 12),
+                    _LiveTickTape(
+                      symbol: symbol,
+                      market: liveMarket,
+                    ),
+                    const SizedBox(height: 12),
                   ],
+                  Wrap(
+                    spacing: 16,
+                    runSpacing: 14,
+                    children: metrics
+                        .map(
+                          (metric) => SizedBox(
+                            width: 140,
+                            child: metric,
+                          ),
+                        )
+                        .toList(),
+                  ),
                 ],
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _LiveTickTape extends StatelessWidget {
+  const _LiveTickTape({
+    required this.symbol,
+    required this.market,
+  });
+
+  final String symbol;
+  final MarketTicker? market;
+
+  @override
+  Widget build(BuildContext context) {
+    final ticks = market?.recentTicks.reversed.toList() ?? const <MarketTick>[];
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'LIVE TAPE',
+            style: TextStyle(
+              color: AppColors.warning,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.0,
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (ticks.isEmpty)
+            const Text(
+              'Waiting for live ticks...',
+              style: TextStyle(color: AppColors.textSecondary),
+            )
+          else
+            ...ticks.take(8).map(
+              (tick) {
+                final previousIndex = ticks.indexOf(tick) + 1;
+                final previous = previousIndex < ticks.length ? ticks[previousIndex].price : tick.price;
+                final directionColor = tick.price >= previous ? AppColors.profit : AppColors.loss;
+
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 74,
+                        child: Text(
+                          DateFormat('HH:mm:ss').format(tick.timestamp),
+                          style: const TextStyle(
+                            color: AppColors.textMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 44,
+                        child: Text(
+                          symbol,
+                          style: const TextStyle(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          _formatCompactCurrency(tick.price),
+                          style: TextStyle(
+                            color: directionColor,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        tick.price >= previous ? Icons.arrow_upward : Icons.arrow_downward,
+                        size: 14,
+                        color: directionColor,
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+        ],
       ),
     );
   }

@@ -8,7 +8,26 @@ final marketRepositoryProvider = Provider<MarketRepository>((ref) {
   return HyperliquidMarketRepository();
 });
 
-final marketTickersProvider = StreamProvider.autoDispose<List<MarketTicker>>((ref) {
+final marketTickersProvider = StreamProvider<List<MarketTicker>>((ref) {
   final repository = ref.watch(marketRepositoryProvider);
   return repository.watchMarketTickers();
+});
+
+final marketTickerMapProvider = Provider<Map<String, MarketTicker>>((ref) {
+  return ref.watch(marketTickersProvider).maybeWhen(
+        data: (tickers) => {
+          for (final ticker in tickers) ticker.symbol: ticker,
+        },
+        orElse: () => const <String, MarketTicker>{},
+      );
+});
+
+final topMarketTickersProvider = Provider<List<MarketTicker>>((ref) {
+  const symbols = ['BTC', 'ETH', 'SOL'];
+  final marketMap = ref.watch(marketTickerMapProvider);
+
+  return symbols
+      .map((symbol) => marketMap[symbol])
+      .whereType<MarketTicker>()
+      .toList(growable: false);
 });

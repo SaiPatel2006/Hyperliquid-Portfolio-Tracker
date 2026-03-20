@@ -9,6 +9,7 @@ import '../../../market/presentation/providers/market_providers.dart';
 import '../../../market/presentation/widgets/asset_detail_sheet.dart';
 import '../../domain/entities/portfolio_position.dart';
 import '../../domain/entities/portfolio_snapshot.dart';
+import '../../domain/entities/spot_balance.dart';
 import '../providers/portfolio_providers.dart';
 
 class PortfolioScreen extends ConsumerStatefulWidget {
@@ -20,14 +21,12 @@ class PortfolioScreen extends ConsumerStatefulWidget {
 
 class _PortfolioScreenState extends ConsumerState<PortfolioScreen> {
   late final TextEditingController _controller;
-  String? _submittedAddress;
   String? _validationMessage;
 
   @override
   void initState() {
     super.initState();
     final initialAddress = ref.read(activeWalletAddressProvider);
-    _submittedAddress = initialAddress;
     _controller = TextEditingController(text: initialAddress ?? '');
   }
 
@@ -48,14 +47,14 @@ class _PortfolioScreenState extends ConsumerState<PortfolioScreen> {
       }
 
       _validationMessage = null;
-      _submittedAddress = raw;
       ref.read(activeWalletAddressProvider.notifier).setAddress(raw);
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final submittedAddress = _submittedAddress;
+    final activeWallet = ref.watch(activeWalletAddressProvider);
+    final activePortfolioAsync = ref.watch(activePortfolioSnapshotProvider);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 120),
@@ -98,15 +97,15 @@ class _PortfolioScreenState extends ConsumerState<PortfolioScreen> {
                   const SizedBox(width: 8),
                   FilledButton(
                     onPressed: _submit,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: AppColors.background,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: AppColors.background,
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(6),
                       ),
-                    ),
-                    child: const Text('LOAD'),
+                      ),
+                    child: Text(activeWallet == null ? 'LOAD' : 'RELOAD'),
                   ),
                 ],
               ),
@@ -121,17 +120,27 @@ class _PortfolioScreenState extends ConsumerState<PortfolioScreen> {
           ),
         ),
         const SizedBox(height: 10),
-        if (submittedAddress == null)
-          const _PortfolioHint()
-        else
-          ref.watch(portfolioSnapshotProvider(submittedAddress)).when(
-                data: (snapshot) => _PortfolioLoaded(
-                  snapshot: snapshot,
-                  address: submittedAddress,
-                ),
-                loading: () => const _PortfolioLoading(),
-                error: (error, stackTrace) => _PortfolioError(message: error.toString()),
-              ),
+        activePortfolioAsync.when(
+          data: (snapshot) {
+            if (snapshot == null || activeWallet == null) {
+              return const _PortfolioHint();
+            }
+            if (snapshot.positions.isEmpty && snapshot.summary.netEquity == 0) {
+              return const _PortfolioEmptyState(
+                message:
+                    'Wallet loaded, but no active Hyperliquid portfolio state was found. Try another address or check if this wallet has open positions/funds on Hyperliquid.',
+              );
+            }
+            return _PortfolioLoaded(
+              snapshot: snapshot,
+              address: activeWallet,
+            );
+          },
+          loading: () => const _PortfolioLoading(),
+          error: (error, stackTrace) => _PortfolioError(
+            message: _walletStateErrorMessage(error),
+          ),
+        ),
       ],
     );
   }
@@ -157,16 +166,24 @@ class _PortfolioLoading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: List.generate(
-        3,
-        (index) => const Padding(
-          padding: EdgeInsets.only(bottom: 10),
-          child: TerminalCard(
-            padding: EdgeInsets.all(12),
-            child: SizedBox(height: 80),
+    return const TerminalCard(
+      padding: EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'LOADING PORTFOLIO',
+            style: TextStyle(
+              color: AppColors.primary,
+              fontWeight: FontWeight.w700,
+            ),
           ),
-        ),
+          SizedBox(height: 8),
+          Text(
+            'Fetching clearinghouse state and open positions from Hyperliquid...',
+            style: TextStyle(color: AppColors.textSecondary),
+          ),
+        ],
       ),
     );
   }
@@ -184,8 +201,27 @@ class _PortfolioError extends StatelessWidget {
     return TerminalCard(
       padding: const EdgeInsets.all(12),
       child: Text(
-        'Unable to load portfolio.\n$message',
+        message,
         style: const TextStyle(color: AppColors.loss),
+      ),
+    );
+  }
+}
+
+class _PortfolioEmptyState extends StatelessWidget {
+  const _PortfolioEmptyState({
+    required this.message,
+  });
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return TerminalCard(
+      padding: const EdgeInsets.all(12),
+      child: Text(
+        message,
+        style: const TextStyle(color: AppColors.textSecondary),
       ),
     );
   }
@@ -202,13 +238,7 @@ class _PortfolioLoaded extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final marketTickers = ref.watch(marketTickersProvider).maybeWhen(
-          data: (tickers) => tickers,
-          orElse: () => const [],
-        );
-    final Map<String, dynamic> marketBySymbol = {
-      for (final ticker in marketTickers) ticker.symbol: ticker,
-    };
+    final marketBySymbol = ref.watch(marketTickerMapProvider);
 
     return Column(
       children: [
@@ -304,6 +334,8 @@ class _PortfolioLoaded extends ConsumerWidget {
           positions: snapshot.positions,
           marketBySymbol: marketBySymbol,
         ),
+        const SizedBox(height: 10),
+        _SpotBalancesTable(balances: snapshot.spotBalances),
       ],
     );
   }
@@ -480,6 +512,86 @@ class _BarMetric extends StatelessWidget {
   }
 }
 
+class _SpotBalancesTable extends StatelessWidget {
+  const _SpotBalancesTable({
+    required this.balances,
+  });
+
+  final List<SpotBalance> balances;
+
+  @override
+  Widget build(BuildContext context) {
+    if (balances.isEmpty) {
+      return const TerminalCard(
+        padding: EdgeInsets.all(12),
+        child: Text(
+          'No spot balances found for this wallet.',
+          style: TextStyle(color: AppColors.textSecondary),
+        ),
+      );
+    }
+
+    return TerminalCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'SPOT HOLDINGS',
+            style: TextStyle(
+              color: AppColors.accent,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.0,
+            ),
+          ),
+          const SizedBox(height: 10),
+          const Row(
+            children: [
+              Expanded(flex: 2, child: _HeaderCell('ASSET')),
+              Expanded(child: _HeaderCell('TOTAL')),
+              Expanded(child: _HeaderCell('HOLD')),
+              Expanded(child: _HeaderCell('AVAIL')),
+              Expanded(child: _HeaderCell('ENTRY', alignEnd: true)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Divider(height: 1, color: AppColors.border),
+          const SizedBox(height: 8),
+          ...balances.map(
+            (balance) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      balance.coin,
+                      style: const TextStyle(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Expanded(child: _ValueCell(_formatTokenAmount(balance.total))),
+                  Expanded(child: _ValueCell(_formatTokenAmount(balance.hold))),
+                  Expanded(child: _ValueCell(_formatTokenAmount(balance.available))),
+                  Expanded(
+                    child: _ValueCell(
+                      _formatCurrency(balance.entryNotional),
+                      alignEnd: true,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _InlineMetric extends StatelessWidget {
   const _InlineMetric({
     required this.label,
@@ -526,4 +638,22 @@ String _formatCompactCurrency(double value) {
 String _formatSignedCurrency(double value) {
   final sign = value >= 0 ? '+' : '-';
   return '$sign${NumberFormat.currency(symbol: '\$', decimalDigits: 2).format(value.abs())}';
+}
+
+String _formatTokenAmount(double value) {
+  if (value == value.roundToDouble()) {
+    return value.toStringAsFixed(0);
+  }
+  return value.toStringAsFixed(4);
+}
+
+String _walletStateErrorMessage(Object error) {
+  final raw = error.toString();
+  if (raw.contains('FormatException')) {
+    return 'Unable to load portfolio.\nHyperliquid returned an unexpected portfolio response.';
+  }
+  if (raw.contains('404') || raw.contains('null')) {
+    return 'Unable to load portfolio.\nThis wallet may not have an active Hyperliquid portfolio yet.';
+  }
+  return 'Unable to load portfolio.\n$raw';
 }

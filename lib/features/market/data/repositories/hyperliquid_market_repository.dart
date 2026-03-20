@@ -41,15 +41,27 @@ class HyperliquidMarketRepository implements MarketRepository {
 
         final mids = data['mids'];
         if (mids is! Map) continue;
+        final now = DateTime.now();
 
         tickers = tickers
             .map((ticker) {
               final nextMid = _toDouble(mids[ticker.symbol]);
               if (nextMid == null) return ticker;
 
+              final nextTicks = nextMid == ticker.lastPrice
+                  ? ticker.recentTicks
+                  : [
+                      ...ticker.recentTicks,
+                      MarketTick(
+                        price: nextMid,
+                        timestamp: now,
+                      ),
+                    ].takeLast(24);
+
               return ticker.copyWith(
                 lastPrice: nextMid,
                 markPrice: nextMid,
+                recentTicks: nextTicks,
               );
             })
             .toList()
@@ -116,6 +128,12 @@ class HyperliquidMarketRepository implements MarketRepository {
           lastPrice: midPrice,
           previousDayPrice: previousDayPrice,
           volume24h: volume24h,
+          recentTicks: [
+            MarketTick(
+              price: midPrice,
+              timestamp: DateTime.now(),
+            ),
+          ],
           markPrice: markPrice,
           fundingRate: fundingRate,
           openInterest: openInterest,
@@ -131,5 +149,12 @@ class HyperliquidMarketRepository implements MarketRepository {
     if (value == null) return null;
     if (value is num) return value.toDouble();
     return double.tryParse(value.toString());
+  }
+}
+
+extension on List<MarketTick> {
+  List<MarketTick> takeLast(int count) {
+    if (length <= count) return this;
+    return sublist(length - count);
   }
 }

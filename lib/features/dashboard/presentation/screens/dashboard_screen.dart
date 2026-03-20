@@ -8,6 +8,7 @@ import '../../../../shared/presentation/widgets/terminal_card.dart';
 import '../../../market/domain/entities/market_ticker.dart';
 import '../../../market/presentation/providers/market_providers.dart';
 import '../../../portfolio/presentation/providers/portfolio_providers.dart';
+import '../../../settings/presentation/providers/settings_providers.dart';
 import '../../../shell/presentation/providers/shell_providers.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -54,9 +55,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Widget build(BuildContext context) {
     final activeWallet = ref.watch(activeWalletAddressProvider);
     final marketTickersAsync = ref.watch(marketTickersProvider);
-    final portfolioAsync = activeWallet == null
-        ? null
-        : ref.watch(portfolioSnapshotProvider(activeWallet));
+    final portfolioAsync = ref.watch(activePortfolioSnapshotProvider);
+    final settings = ref.watch(appSettingsProvider);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 18, 12, 120),
@@ -109,9 +109,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   color: AppColors.textPrimary,
                   fontFamily: 'monospace',
                 ),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   hintText: '0x........................................',
-                  helperText: 'Read-only wallet lookup. No signing or trade execution.',
+                  helperText: activeWallet == null
+                      ? 'Read-only wallet lookup. No signing or trade execution.'
+                      : 'Currently tracking ${_compactAddress(activeWallet)}',
                 ),
                 onSubmitted: (_) => _startTracking(),
               ),
@@ -136,7 +138,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         ),
                         padding: const EdgeInsets.symmetric(vertical: 14),
                       ),
-                      child: const Text('START TRACKING'),
+                      child: Text(activeWallet == null ? 'START TRACKING' : 'SWITCH WALLET'),
                     ),
                   ),
                 ],
@@ -151,66 +153,77 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        marketTickersAsync.when(
-          data: (tickers) => _LiveTickerStrip(
-            tickers: _topTickers(tickers),
+        if (settings.showLiveMajors) ...[
+          const SizedBox(height: 12),
+          marketTickersAsync.when(
+            data: (tickers) => _LiveTickerStrip(
+              tickers: _topTickers(tickers),
+            ),
+            loading: () => const _LoadingPanel(height: 90),
+            error: (error, stackTrace) => _ErrorPanel(
+              message: 'Unable to load live majors.\n$error',
+            ),
           ),
-          loading: () => const _LoadingPanel(height: 90),
-          error: (error, stackTrace) => _ErrorPanel(
-            message: 'Unable to load live majors.\n$error',
-          ),
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 12),
+        ],
         Row(
-          children: const [
+          children: [
             Expanded(
               child: _FeaturePanel(
                 title: 'Net Equity',
                 subtitle: 'Live account value with portfolio summary and withdrawable balance.',
                 accent: AppColors.primary,
+                onTap: () => ref.read(shellTabIndexProvider.notifier).setIndex(2),
               ),
             ),
-            SizedBox(width: 10),
+            const SizedBox(width: 10),
             Expanded(
               child: _FeaturePanel(
                 title: 'Open Positions',
                 subtitle: 'Tap positions for mark, funding, volume, and liquidation context.',
                 accent: AppColors.profit,
+                onTap: () => ref.read(shellTabIndexProvider.notifier).setIndex(2),
               ),
             ),
-            SizedBox(width: 10),
+            const SizedBox(width: 10),
             Expanded(
               child: _FeaturePanel(
                 title: 'Risk Monitor',
                 subtitle: 'Margin usage, leverage, and liquidation proximity in one view.',
                 accent: AppColors.warning,
+                onTap: () => ref.read(shellTabIndexProvider.notifier).setIndex(2),
               ),
             ),
           ],
         ),
         const SizedBox(height: 12),
-        if (portfolioAsync == null)
-          const _StatusPanel(
-            status: 'idle',
-            latency: 'standby',
-            wallet: 'not loaded',
-          )
-        else
-          portfolioAsync.when(
-            data: (snapshot) => _StatusPanel(
+        portfolioAsync.when(
+          data: (snapshot) {
+            if (snapshot == null || activeWallet == null) {
+              return const _StatusPanel(
+                status: 'idle',
+                latency: 'standby',
+                wallet: 'not loaded',
+              );
+            }
+            return _StatusPanel(
               status: 'live',
               latency: 'low',
-              wallet: _compactAddress(activeWallet!),
+              wallet: _compactAddress(activeWallet),
               netEquity: _formatCurrency(snapshot.summary.netEquity),
               marginUsage: '${snapshot.summary.marginUsagePercent.toStringAsFixed(1)}%',
               positions: '${snapshot.positions.length}',
-            ),
-            loading: () => const _LoadingPanel(height: 84),
-            error: (error, stackTrace) => _ErrorPanel(
-              message: 'Wallet lookup failed.\n$error',
-            ),
+            );
+          },
+          loading: () => const _StatusPanel(
+            status: 'loading',
+            latency: 'syncing',
+            wallet: 'resolving wallet',
           ),
+          error: (error, stackTrace) => _ErrorPanel(
+            message: _walletErrorMessage(error),
+          ),
+        ),
       ],
     );
   }
@@ -298,36 +311,50 @@ class _FeaturePanel extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.accent,
+    required this.onTap,
   });
 
   final String title;
   final String subtitle;
   final Color accent;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return TerminalCard(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              color: accent,
-              fontWeight: FontWeight.w700,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: TerminalCard(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                color: accent,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            subtitle,
-            style: const TextStyle(
-              color: AppColors.textSecondary,
-              height: 1.35,
-              fontSize: 12,
+            const SizedBox(height: 8),
+            Text(
+              subtitle,
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                height: 1.35,
+                fontSize: 12,
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 8),
+            const Text(
+              'Open',
+              style: TextStyle(
+                color: AppColors.textMuted,
+                fontSize: 11,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -493,4 +520,15 @@ String _formatCompactCurrency(double value) {
 String _formatPercent(double value) {
   final sign = value >= 0 ? '+' : '';
   return '$sign${value.toStringAsFixed(2)}%';
+}
+
+String _walletErrorMessage(Object error) {
+  final raw = error.toString();
+  if (raw.contains('FormatException')) {
+    return 'Wallet lookup failed.\nUnexpected response shape from Hyperliquid.';
+  }
+  if (raw.contains('404') || raw.contains('null')) {
+    return 'Wallet lookup failed.\nThis wallet may not have an active Hyperliquid state yet.';
+  }
+  return 'Wallet lookup failed.\n$raw';
 }

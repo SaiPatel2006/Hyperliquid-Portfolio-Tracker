@@ -4,6 +4,7 @@ import '../../../../core/network/hyperliquid_api.dart';
 import '../../domain/entities/portfolio_position.dart';
 import '../../domain/entities/portfolio_snapshot.dart';
 import '../../domain/entities/portfolio_summary.dart';
+import '../../domain/entities/spot_balance.dart';
 import '../../domain/repositories/portfolio_repository.dart';
 
 class HyperliquidPortfolioRepository implements PortfolioRepository {
@@ -79,6 +80,42 @@ class HyperliquidPortfolioRepository implements PortfolioRepository {
             .map((position) => position.liquidationDistancePercent)
             .reduce((current, next) => current < next ? current : next);
 
+    final spotResponse = await _dio.post<dynamic>(
+      HyperliquidApi.infoUrl,
+      data: {
+        'type': 'spotClearinghouseState',
+        'user': address,
+      },
+      options: Options(headers: {'Content-Type': 'application/json'}),
+    );
+
+    final spotBalances = <SpotBalance>[];
+    final spotData = spotResponse.data;
+    if (spotData is Map<String, dynamic>) {
+      final balances = spotData['balances'];
+      if (balances is List) {
+        for (final rawBalance in balances) {
+          if (rawBalance is! Map) continue;
+          final coin = rawBalance['coin']?.toString();
+          final total = _toDouble(rawBalance['total']) ?? 0;
+          final hold = _toDouble(rawBalance['hold']) ?? 0;
+          final entryNotional = _toDouble(rawBalance['entryNtl']) ?? 0;
+          if (coin == null || coin.isEmpty) continue;
+          if (total == 0 && hold == 0) continue;
+          spotBalances.add(
+            SpotBalance(
+              coin: coin,
+              total: total,
+              hold: hold,
+              entryNotional: entryNotional,
+            ),
+          );
+        }
+      }
+    }
+
+    spotBalances.sort((a, b) => b.total.compareTo(a.total));
+
     return PortfolioSnapshot(
       summary: PortfolioSummary(
         netEquity: netEquity,
@@ -90,6 +127,7 @@ class HyperliquidPortfolioRepository implements PortfolioRepository {
         liquidationBufferPercent: liquidationBufferPercent,
       ),
       positions: positions,
+      spotBalances: spotBalances,
     );
   }
 

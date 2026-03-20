@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../app/theme.dart';
 import '../../../dashboard/presentation/screens/dashboard_screen.dart';
 import '../../../markets/presentation/screens/markets_screen.dart';
 import '../../../portfolio/presentation/screens/portfolio_screen.dart';
@@ -22,8 +21,8 @@ class TradingShellScreen extends ConsumerWidget {
 
   static const _items = [
     BottomNavigationBarItem(
-      icon: Icon(Icons.dashboard_rounded),
-      label: 'Dashboard',
+      icon: Icon(Icons.home_rounded),
+      label: 'Home',
     ),
     BottomNavigationBarItem(
       icon: Icon(Icons.candlestick_chart_rounded),
@@ -46,6 +45,7 @@ class TradingShellScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final currentIndex = ref.watch(shellTabIndexProvider);
+    final theme = Theme.of(context);
 
     return Scaffold(
       body: AnimatedSwitcher(
@@ -61,19 +61,21 @@ class TradingShellScreen extends ConsumerWidget {
         minimum: const EdgeInsets.fromLTRB(12, 0, 12, 12),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: AppColors.border),
-            boxShadow: const [
+            color: theme.bottomNavigationBarTheme.backgroundColor ?? theme.colorScheme.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: theme.dividerColor),
+            boxShadow: [
               BoxShadow(
-                color: Colors.black54,
+                color: theme.brightness == Brightness.dark
+                    ? Colors.black54
+                    : Colors.black12,
                 blurRadius: 22,
                 offset: Offset(0, 12),
               ),
             ],
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(18),
             child: BottomNavigationBar(
               currentIndex: currentIndex,
               items: _items,

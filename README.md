@@ -1,39 +1,179 @@
 # Hyperliquid Portfolio Tracker
 
-## Overview
-Hyperliquid is a high-performance L1 decentralized exchange (DEX) specializing in perpetual futures. Your challenge is to build a mobile-first **Portfolio Tracker** that allows users to monitor real-time market data and account statistics via the Hyperliquid API.
+Mobile-first Flutter app for tracking a public Hyperliquid wallet with live market data, account summary metrics, open positions, and spot balances.
 
----
+## What It Does
 
-## Technical Requirements/Deliverables
+- Streams live market prices over Hyperliquid WebSocket
+- Shows available trading pairs with 24h change percentages
+- Accepts a public Hyperliquid wallet address for read-only tracking
+- Displays account summary metrics:
+  - total net equity
+  - withdrawable balance
+  - leverage / margin usage
+- Displays open positions with:
+  - size
+  - entry price
+  - mark price
+  - unrealized PnL
+- Shows wallet spot holdings / balances
+- Supports watchlisting assets and opening per-asset detail sheets
 
-### 1. Market Data (Public)
-* **Real-time Prices:** Connect to the Hyperliquid WebSocket to stream live prices for top assets (BTC, ETH, SOL).
-* **Asset List:** Display a list of available trading pairs with 24h change percentages.
+## Tech Stack
 
-### 2. Portfolio View (Private/Read-Only)
-* **Address Input:** Provide a text field for a user to enter a public Hyperliquid wallet address.
-* **Account Summary:** Fetch and display:
-    * Total Net Equity (USDC).
-    * Withdrawable Balance.
-    * Leverage/Margin usage.
-* **Open Positions:** A list of active trades showing:
-    * `Size`, `Entry Price`, `Mark Price`, and `Unrealized PnL`.
+- Flutter
+- Riverpod
+- Dio
+- `web_socket_channel`
+- `intl`
 
-### 3. Architecture & Performance
-* **State Management:** Use a scalable solution (e.g., **Riverpod, BLoC, or Redux**).
-* **Performance:** Ensure the UI does not "jank" or lag during rapid price fluctuations.
-* **Clean Code:** Follow the "Layered Architecture" (Data, Domain, Presentation).
+## Architecture Overview
 
----
+The app follows a layered architecture so API logic, business models, and UI stay separated.
 
-## Submission Instructions
-1.  Push your code to this GitHub repository.
-2.  Update the `README.md` with:
-    * Architecture overview.
-    * Any known limitations or "if I had more time" features.
-3.  Tell Joey you're done :)
----
+### Presentation Layer
 
+Lives under `lib/features/**/presentation`.
 
-> **Disclaimer:** You are NOT required to implement wallet connection (signing) or trade execution. Use the [Hyperliquid API Documentation](https://stats.hyperliquid.xyz/api) as your primary resource.
+Responsibilities:
+- screens and widgets
+- tab shell and navigation
+- Riverpod providers for UI state
+- loading / empty / error states
+- wallet onboarding flow
+
+Examples:
+- `lib/features/dashboard/presentation/screens/dashboard_screen.dart`
+- `lib/features/markets/presentation/screens/markets_screen.dart`
+- `lib/features/portfolio/presentation/screens/portfolio_screen.dart`
+
+### Domain Layer
+
+Lives under `lib/features/**/domain`.
+
+Responsibilities:
+- entities used by the app
+- repository interfaces
+- clean app-facing models independent of raw API JSON
+
+Examples:
+- `MarketTicker`
+- `PortfolioSnapshot`
+- `PortfolioSummary`
+- `PortfolioPosition`
+- `SpotBalance`
+
+### Data Layer
+
+Lives under `lib/features/**/data` and `lib/core/network`.
+
+Responsibilities:
+- Hyperliquid HTTP calls
+- Hyperliquid WebSocket subscription handling
+- parsing API payloads
+- mapping raw responses into domain entities
+
+Examples:
+- `HyperliquidApi`
+- `HyperliquidMarketRepository`
+- `HyperliquidPortfolioRepository`
+
+## Data Flow
+
+### Market Data
+
+1. The market repository fetches the initial universe and 24h context from Hyperliquid.
+2. It opens a shared WebSocket subscription to `allMids`.
+3. Incoming updates are merged into the current market list.
+4. Riverpod providers expose that stream to Home, Markets, Watchlist, and asset detail views.
+
+### Portfolio Data
+
+1. The user enters a public wallet address.
+2. The address is stored in shared app state.
+3. The portfolio repository fetches:
+   - `clearinghouseState`
+   - `spotClearinghouseState`
+4. The responses are mapped into:
+   - summary metrics
+   - open positions
+   - spot balances
+5. Home and Portfolio both consume the same active snapshot provider.
+
+## State Management
+
+Riverpod is used for:
+- shared active wallet state
+- shared portfolio snapshot state
+- market stream state
+- shell tab state
+- watchlist state
+- app settings state
+
+This keeps the WebSocket alive across tab switches and avoids refetching more than necessary.
+
+## Project Structure
+
+```text
+lib/
+  app/
+    app.dart
+    theme.dart
+  core/
+    network/
+  features/
+    dashboard/
+    market/
+    markets/
+    portfolio/
+    settings/
+    shell/
+    watchlist/
+  shared/
+    presentation/widgets/
+```
+
+## Performance Notes
+
+- Market data is streamed through a shared provider instead of reconnecting per screen
+- Portfolio state is centralized so Home and Portfolio do not duplicate wallet fetch logic
+- UI is split into smaller widgets and cards to keep rebuilds manageable
+- Compact markets mode reduces visual weight and makes the list easier to scan under rapid updates
+
+## Running The App
+
+From the project root:
+
+```bash
+XDG_CONFIG_HOME=/tmp/codex-flutter-config flutter pub get
+XDG_CONFIG_HOME=/tmp/codex-flutter-config flutter run -d chrome
+```
+
+For local verification:
+
+```bash
+XDG_CONFIG_HOME=/tmp/codex-flutter-config flutter analyze
+XDG_CONFIG_HOME=/tmp/codex-flutter-config flutter test
+```
+
+## Known Limitations
+
+- Live market prices currently use Hyperliquid mid prices from `allMids`, not trade-last price
+- Settings are in-memory only and do not persist across app restarts yet
+- UI update flashes for price changes are still minimal
+- Wallet validation is format-based first; some wallet states may still need deeper empty-state refinement
+- iOS simulator setup depends on local Xcode simulator runtimes being installed
+
+## If I Had More Time
+
+- Persist settings and watchlist locally
+- Add animated price flashes and more terminal-style live update feedback
+- Add richer risk analytics and liquidation visualizations
+- Add historical per-asset charts instead of only compact sparklines
+- Improve wallet onboarding with saved recent addresses and demo addresses
+- Add more comprehensive tests around repository mapping and UI state transitions
+
+## Notes
+
+- This app is read-only.
+- Wallet signing and trade execution are intentionally out of scope.
