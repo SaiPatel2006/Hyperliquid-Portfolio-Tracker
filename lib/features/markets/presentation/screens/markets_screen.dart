@@ -107,16 +107,6 @@ class _MarketsScreenState extends ConsumerState<MarketsScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        _AlertsPanel(alerts: alerts),
-        const SizedBox(height: 12),
-        _MarketPulseBoard(
-          topGainers: topGainers,
-          topLosers: topLosers,
-          highestVolume: highestVolume,
-          breadth: breadth,
-        ),
-        const SizedBox(height: 12),
         marketsAsync.when(
           data: (markets) {
             final sorted = _sortMarkets(markets, _sortOption);
@@ -148,15 +138,39 @@ class _MarketsScreenState extends ConsumerState<MarketsScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                _AlertsPanel(alerts: alerts),
+                const SizedBox(height: 12),
+                _MarketPulseBoard(
+                  topGainers: topGainers,
+                  topLosers: topLosers,
+                  highestVolume: highestVolume,
+                  breadth: breadth,
+                ),
+                const SizedBox(height: 12),
                 _SectionBlock(
                   title: _query.isEmpty ? 'All Markets' : 'Search Results',
                   subtitle: _query.isEmpty
                       ? 'Full available market list.'
                       : 'Filtered results for "$_query".',
                   child: filtered.isEmpty
-                      ? const Text(
-                          'No assets match that search.',
-                          style: TextStyle(color: AppColors.textSecondary),
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'No assets match that search.',
+                              style: TextStyle(color: AppColors.textSecondary),
+                            ),
+                            const SizedBox(height: 10),
+                            OutlinedButton(
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() {
+                                  _query = '';
+                                });
+                              },
+                              child: const Text('CLEAR SEARCH'),
+                            ),
+                          ],
                         )
                       : Column(
                           children: filtered

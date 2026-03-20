@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../shared/presentation/widgets/price_flash_text.dart';
 import '../../../../shared/presentation/widgets/section_title.dart';
 import '../../../../shared/presentation/widgets/sparkline.dart';
 import '../../../../shared/presentation/widgets/terminal_card.dart';
 import '../../../market/presentation/providers/market_providers.dart';
 import '../../../market/presentation/widgets/asset_detail_sheet.dart';
+import '../../../shell/presentation/providers/shell_providers.dart';
 import '../providers/watchlist_providers.dart';
 
 class WatchlistScreen extends ConsumerWidget {
@@ -28,11 +30,32 @@ class WatchlistScreen extends ConsumerWidget {
         ),
         const SizedBox(height: 10),
         if (watchlist.isEmpty)
-          const TerminalCard(
-            padding: EdgeInsets.all(12),
-            child: Text(
-              'No starred assets yet. Add stars from the Markets tab.',
-              style: TextStyle(color: AppColors.textSecondary),
+          TerminalCard(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'NO WATCHLIST YET',
+                  style: TextStyle(
+                    color: AppColors.warning,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.0,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Star assets in Markets and they will appear here automatically.',
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  onPressed: () {
+                    ref.read(shellTabIndexProvider.notifier).setIndex(1);
+                  },
+                  child: const Text('OPEN MARKETS'),
+                ),
+              ],
             ),
           )
         else
@@ -53,9 +76,15 @@ class WatchlistScreen extends ConsumerWidget {
                           padding: const EdgeInsets.all(12),
                           child: Row(
                             children: [
-                              Text(
-                                market.symbol,
-                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+                              SizedBox(
+                                width: 54,
+                                child: Text(
+                                  market.symbol,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 16,
+                                  ),
+                                ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -69,8 +98,9 @@ class WatchlistScreen extends ConsumerWidget {
                                 ),
                               ),
                               const SizedBox(width: 12),
-                              Text(
-                                _formatMarketPrice(market.lastPrice),
+                              PriceFlashText(
+                                value: market.lastPrice,
+                                text: _formatMarketPrice(market.lastPrice),
                                 style: const TextStyle(color: AppColors.textSecondary),
                               ),
                               const SizedBox(width: 14),

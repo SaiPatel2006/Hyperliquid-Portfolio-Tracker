@@ -57,7 +57,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Widget build(BuildContext context) {
     final activeWallet = ref.watch(activeWalletAddressProvider);
     final marketTickersAsync = ref.watch(marketTickersProvider);
-    final portfolioAsync = ref.watch(activePortfolioSnapshotProvider);
     final settings = ref.watch(appSettingsProvider);
     final recentWallets = ref.watch(recentWalletsProvider);
     final connectionStatus = ref.watch(marketConnectionStatusProvider);
@@ -91,6 +90,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ConnectionBadge(status: connectionStatus),
           ],
         ),
+        const SizedBox(height: 12),
+        _SentimentBanner(breadth: breadth),
         const SizedBox(height: 14),
         TerminalCard(
           padding: const EdgeInsets.all(14),
@@ -214,46 +215,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ],
         _HeatmapStrip(tickers: heatmapTickers),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: _FeaturePanel(
-                title: 'Net Equity',
-                subtitle: 'Live account value with portfolio summary and withdrawable balance.',
-                accent: AppColors.primary,
-                onTap: () {
-                  ref.read(portfolioFocusProvider.notifier).focus(PortfolioFocusTarget.summary);
-                  ref.read(shellTabIndexProvider.notifier).setIndex(2);
-                },
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _FeaturePanel(
-                title: 'Open Positions',
-                subtitle: 'Tap positions for mark, funding, volume, and liquidation context.',
-                accent: AppColors.profit,
-                onTap: () {
-                  ref.read(portfolioFocusProvider.notifier).focus(PortfolioFocusTarget.positions);
-                  ref.read(shellTabIndexProvider.notifier).setIndex(2);
-                },
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _FeaturePanel(
-                title: 'Risk Monitor',
-                subtitle: 'Margin usage, leverage, and liquidation proximity in one view.',
-                accent: AppColors.warning,
-                onTap: () {
-                  ref.read(portfolioFocusProvider.notifier).focus(PortfolioFocusTarget.risk);
-                  ref.read(shellTabIndexProvider.notifier).setIndex(2);
-                },
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
         _HomeMarketPulse(
           breadth: breadth,
           topGainer: topGainers.isNotEmpty ? topGainers.first : null,
@@ -262,32 +223,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         const SizedBox(height: 12),
         _AlertsSummary(alerts: alerts),
         const SizedBox(height: 12),
-        portfolioAsync.when(
-          data: (snapshot) {
-            if (snapshot == null || activeWallet == null) {
-              return _StatusPanel(
-                status: connectionStatus,
-                latency: connectionStatus == 'connected' ? 'low' : 'standby',
-                wallet: 'not loaded',
-              );
-            }
-            return _StatusPanel(
-              status: connectionStatus,
-              latency: connectionStatus == 'connected' ? 'low' : 'syncing',
-              wallet: _compactAddress(activeWallet),
-              netEquity: _formatCurrency(snapshot.summary.netEquity),
-              marginUsage: '${snapshot.summary.marginUsagePercent.toStringAsFixed(1)}%',
-              positions: '${snapshot.positions.length}',
-            );
+        _HomeQuickActions(
+          hasWallet: activeWallet != null,
+          onOpenPortfolio: () {
+            ref.read(portfolioFocusProvider.notifier).focus(PortfolioFocusTarget.summary);
+            ref.read(shellTabIndexProvider.notifier).setIndex(2);
           },
-          loading: () => _StatusPanel(
-            status: connectionStatus,
-            latency: 'syncing',
-            wallet: 'resolving wallet',
-          ),
-          error: (error, stackTrace) => _ErrorPanel(
-            message: _walletErrorMessage(error),
-          ),
+          onOpenMarkets: () {
+            ref.read(shellTabIndexProvider.notifier).setIndex(1);
+          },
         ),
       ],
     );
@@ -511,55 +455,48 @@ class _LiveTickerStrip extends StatelessWidget {
   }
 }
 
-class _FeaturePanel extends StatelessWidget {
-  const _FeaturePanel({
-    required this.title,
-    required this.subtitle,
-    required this.accent,
-    required this.onTap,
+class _SentimentBanner extends StatelessWidget {
+  const _SentimentBanner({
+    required this.breadth,
   });
 
-  final String title;
-  final String subtitle;
-  final Color accent;
-  final VoidCallback onTap;
+  final MarketBreadth breadth;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: TerminalCard(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: TextStyle(
-                color: accent,
-                fontWeight: FontWeight.w700,
-              ),
+    final label = _sentimentLabel(breadth);
+    final color = switch (label) {
+      'RISK ON' => AppColors.profit,
+      'RISK OFF' => AppColors.loss,
+      _ => AppColors.warning,
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          Text(
+            'SENTIMENT',
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.0,
             ),
-            const SizedBox(height: 8),
-            Text(
-              subtitle,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                height: 1.35,
-                fontSize: 12,
-              ),
+          ),
+          const Spacer(),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.w800,
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Open',
-              style: TextStyle(
-                color: AppColors.textMuted,
-                fontSize: 11,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -735,87 +672,38 @@ class _MoverHighlight extends StatelessWidget {
   }
 }
 
-class _StatusPanel extends StatelessWidget {
-  const _StatusPanel({
-    required this.status,
-    required this.latency,
-    required this.wallet,
-    this.netEquity = 'n/a',
-    this.marginUsage = 'n/a',
-    this.positions = 'n/a',
+class _HomeQuickActions extends StatelessWidget {
+  const _HomeQuickActions({
+    required this.hasWallet,
+    required this.onOpenPortfolio,
+    required this.onOpenMarkets,
   });
 
-  final String status;
-  final String latency;
-  final String wallet;
-  final String netEquity;
-  final String marginUsage;
-  final String positions;
+  final bool hasWallet;
+  final VoidCallback onOpenPortfolio;
+  final VoidCallback onOpenMarkets;
 
   @override
   Widget build(BuildContext context) {
     return TerminalCard(
       padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          const Text(
-            'SYSTEM STATUS',
-            style: TextStyle(
-              color: AppColors.primary,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.0,
+          Expanded(
+            child: OutlinedButton(
+              onPressed: onOpenMarkets,
+              child: const Text('OPEN MARKETS'),
             ),
           ),
-          const SizedBox(height: 10),
-          _StatusRow(label: 'feed', value: status),
-          const SizedBox(height: 6),
-          _StatusRow(label: 'latency', value: latency),
-          const SizedBox(height: 6),
-          _StatusRow(label: 'wallet', value: wallet),
-          const SizedBox(height: 6),
-          _StatusRow(label: 'net_equity', value: netEquity),
-          const SizedBox(height: 6),
-          _StatusRow(label: 'margin_usage', value: marginUsage),
-          const SizedBox(height: 6),
-          _StatusRow(label: 'positions', value: positions),
+          const SizedBox(width: 10),
+          Expanded(
+            child: FilledButton(
+              onPressed: hasWallet ? onOpenPortfolio : null,
+              child: Text(hasWallet ? 'OPEN PORTFOLIO' : 'LOAD WALLET FIRST'),
+            ),
+          ),
         ],
       ),
-    );
-  }
-}
-
-class _StatusRow extends StatelessWidget {
-  const _StatusRow({
-    required this.label,
-    required this.value,
-  });
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        SizedBox(
-          width: 104,
-          child: Text(
-            label,
-            style: const TextStyle(color: AppColors.textMuted),
-          ),
-        ),
-        const Text(': ', style: TextStyle(color: AppColors.textMuted)),
-        Expanded(
-          child: Text(
-            value,
-            style: const TextStyle(
-              color: AppColors.textPrimary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
@@ -883,10 +771,6 @@ String _compactAddress(String address) {
   return '${address.substring(0, 6)}...${address.substring(address.length - 4)}';
 }
 
-String _formatCurrency(double value) {
-  return NumberFormat.currency(symbol: '\$', decimalDigits: 2).format(value);
-}
-
 String _formatCompactCurrency(double value) {
   final decimals = value >= 1000 ? 2 : value >= 1 ? 3 : 4;
   return NumberFormat.currency(symbol: '\$', decimalDigits: decimals).format(value);
@@ -897,13 +781,15 @@ String _formatPercent(double value) {
   return '$sign${value.toStringAsFixed(2)}%';
 }
 
-String _walletErrorMessage(Object error) {
-  final raw = error.toString();
-  if (raw.contains('FormatException')) {
-    return 'Wallet lookup failed.\nUnexpected response shape from Hyperliquid.';
+String _sentimentLabel(MarketBreadth breadth) {
+  if (breadth.advancers == 0 && breadth.decliners == 0) {
+    return 'STANDBY';
   }
-  if (raw.contains('404') || raw.contains('null')) {
-    return 'Wallet lookup failed.\nThis wallet may not have an active Hyperliquid state yet.';
+  if (breadth.averageChange >= 0.75 && breadth.advancers > breadth.decliners) {
+    return 'RISK ON';
   }
-  return 'Wallet lookup failed.\n$raw';
+  if (breadth.averageChange <= -0.75 && breadth.decliners > breadth.advancers) {
+    return 'RISK OFF';
+  }
+  return 'MIXED';
 }

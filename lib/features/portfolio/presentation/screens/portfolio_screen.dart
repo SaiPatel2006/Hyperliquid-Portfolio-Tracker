@@ -481,8 +481,146 @@ class _PortfolioLoadedState extends ConsumerState<_PortfolioLoaded> {
           marketBySymbol: marketBySymbol,
         ),
         const SizedBox(height: 10),
+        _PortfolioInsights(
+          snapshot: snapshot,
+          positions: sortedPositions,
+        ),
+        const SizedBox(height: 10),
         _SpotBalancesTable(balances: snapshot.spotBalances),
       ],
+    );
+  }
+}
+
+class _PortfolioInsights extends StatelessWidget {
+  const _PortfolioInsights({
+    required this.snapshot,
+    required this.positions,
+  });
+
+  final PortfolioSnapshot snapshot;
+  final List<PortfolioPosition> positions;
+
+  @override
+  Widget build(BuildContext context) {
+    final bestPosition = positions.isEmpty
+        ? null
+        : positions.reduce((a, b) => a.unrealizedPnl >= b.unrealizedPnl ? a : b);
+    final worstPosition = positions.isEmpty
+        ? null
+        : positions.reduce((a, b) => a.unrealizedPnl <= b.unrealizedPnl ? a : b);
+    final largestPosition = positions.isEmpty
+        ? null
+        : positions.reduce(
+            (a, b) =>
+                (a.size.abs() * a.markPrice) >= (b.size.abs() * b.markPrice) ? a : b,
+          );
+    final topSpot = snapshot.spotBalances.isEmpty
+        ? null
+        : snapshot.spotBalances.reduce(
+            (a, b) => a.entryNotional >= b.entryNotional ? a : b,
+          );
+
+    return TerminalCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'PORTFOLIO INSIGHTS',
+            style: TextStyle(
+              color: AppColors.accent,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.0,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              _InsightTile(
+                label: 'Best PnL',
+                value: bestPosition == null
+                    ? 'No positions'
+                    : '${bestPosition.symbol} ${_formatSignedCurrency(bestPosition.unrealizedPnl)}',
+                color: bestPosition == null
+                    ? AppColors.textSecondary
+                    : (bestPosition.isProfit ? AppColors.profit : AppColors.loss),
+              ),
+              _InsightTile(
+                label: 'Worst PnL',
+                value: worstPosition == null
+                    ? 'No positions'
+                    : '${worstPosition.symbol} ${_formatSignedCurrency(worstPosition.unrealizedPnl)}',
+                color: worstPosition == null
+                    ? AppColors.textSecondary
+                    : (worstPosition.isProfit ? AppColors.profit : AppColors.loss),
+              ),
+              _InsightTile(
+                label: 'Largest Position',
+                value: largestPosition == null
+                    ? 'No positions'
+                    : '${largestPosition.symbol} ${_formatCurrency(largestPosition.size.abs() * largestPosition.markPrice)}',
+                color: AppColors.primary,
+              ),
+              _InsightTile(
+                label: 'Top Spot Asset',
+                value: topSpot == null
+                    ? 'No balances'
+                    : '${topSpot.coin} ${_formatCurrency(topSpot.entryNotional)}',
+                color: AppColors.warning,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InsightTile extends StatelessWidget {
+  const _InsightTile({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 150,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.22)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              color: AppColors.textMuted,
+              fontSize: 11,
+              letterSpacing: 0.8,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
