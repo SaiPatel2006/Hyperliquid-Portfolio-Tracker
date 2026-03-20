@@ -31,3 +31,45 @@ final topMarketTickersProvider = Provider<List<MarketTicker>>((ref) {
       .whereType<MarketTicker>()
       .toList(growable: false);
 });
+
+final topGainersProvider = Provider<List<MarketTicker>>((ref) {
+  final tickers = [
+    ...ref.watch(marketTickersProvider).maybeWhen(
+          data: (data) => data,
+          orElse: () => const <MarketTicker>[],
+        ),
+  ];
+  tickers.sort((a, b) => b.changePercent.compareTo(a.changePercent));
+  return tickers.take(5).toList(growable: false);
+});
+
+final topLosersProvider = Provider<List<MarketTicker>>((ref) {
+  final tickers = [
+    ...ref.watch(marketTickersProvider).maybeWhen(
+          data: (data) => data,
+          orElse: () => const <MarketTicker>[],
+        ),
+  ];
+  tickers.sort((a, b) => a.changePercent.compareTo(b.changePercent));
+  return tickers.take(5).toList(growable: false);
+});
+
+final highestVolumeProvider = Provider<List<MarketTicker>>((ref) {
+  final tickers = [
+    ...ref.watch(marketTickersProvider).maybeWhen(
+          data: (data) => data,
+          orElse: () => const <MarketTicker>[],
+        ),
+  ];
+  tickers.sort((a, b) => b.volume24h.compareTo(a.volume24h));
+  return tickers.take(5).toList(growable: false);
+});
+
+final marketConnectionStatusProvider = Provider<String>((ref) {
+  final tickers = ref.watch(marketTickersProvider);
+  return tickers.when(
+    data: (_) => 'connected',
+    loading: () => 'syncing',
+    error: (_, stackTrace) => 'disconnected',
+  );
+});

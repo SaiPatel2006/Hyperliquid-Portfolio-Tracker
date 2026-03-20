@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../shared/presentation/widgets/price_flash_text.dart';
 import '../../../../shared/presentation/widgets/section_title.dart';
 import '../../../../shared/presentation/widgets/terminal_card.dart';
 import '../../../market/presentation/providers/market_providers.dart';
@@ -21,6 +22,10 @@ class PortfolioScreen extends ConsumerStatefulWidget {
 
 class _PortfolioScreenState extends ConsumerState<PortfolioScreen> {
   late final TextEditingController _controller;
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _summaryKey = GlobalKey();
+  final GlobalKey _riskKey = GlobalKey();
+  final GlobalKey _positionsKey = GlobalKey();
   String? _validationMessage;
 
   @override
@@ -33,6 +38,7 @@ class _PortfolioScreenState extends ConsumerState<PortfolioScreen> {
   @override
   void dispose() {
     _controller.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -55,8 +61,30 @@ class _PortfolioScreenState extends ConsumerState<PortfolioScreen> {
   Widget build(BuildContext context) {
     final activeWallet = ref.watch(activeWalletAddressProvider);
     final activePortfolioAsync = ref.watch(activePortfolioSnapshotProvider);
+    final recentWallets = ref.watch(recentWalletsProvider);
+    final focusTarget = ref.watch(portfolioFocusProvider);
+
+    void maybeFocus() {
+      if (focusTarget == null) return;
+      final targetContext = switch (focusTarget) {
+        PortfolioFocusTarget.summary => _summaryKey.currentContext,
+        PortfolioFocusTarget.risk => _riskKey.currentContext,
+        PortfolioFocusTarget.positions => _positionsKey.currentContext,
+      };
+      if (targetContext == null) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Scrollable.ensureVisible(
+          targetContext,
+          duration: const Duration(milliseconds: 360),
+          curve: Curves.easeOutCubic,
+          alignment: 0.08,
+        );
+        ref.read(portfolioFocusProvider.notifier).clear();
+      });
+    }
 
     return ListView(
+      controller: _scrollController,
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 120),
       children: [
         const SectionTitle(
@@ -116,6 +144,33 @@ class _PortfolioScreenState extends ConsumerState<PortfolioScreen> {
                   style: const TextStyle(color: AppColors.warning),
                 ),
               ],
+              if (recentWallets.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'RECENT',
+                  style: TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 12,
+                    letterSpacing: 1.1,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: recentWallets
+                      .map(
+                        (address) => ActionChip(
+                          label: Text(_compactAddress(address)),
+                          onPressed: () {
+                            _controller.text = address;
+                            ref.read(activeWalletAddressProvider.notifier).setAddress(address);
+                          },
+                        ),
+                      )
+                      .toList(),
+                ),
+              ],
             ],
           ),
         ),
@@ -131,7 +186,11 @@ class _PortfolioScreenState extends ConsumerState<PortfolioScreen> {
                     'Wallet loaded, but no active Hyperliquid portfolio state was found. Try another address or check if this wallet has open positions/funds on Hyperliquid.',
               );
             }
+            maybeFocus();
             return _PortfolioLoaded(
+              summaryKey: _summaryKey,
+              riskKey: _riskKey,
+              positionsKey: _positionsKey,
               snapshot: snapshot,
               address: activeWallet,
             );
@@ -227,22 +286,54 @@ class _PortfolioEmptyState extends StatelessWidget {
   }
 }
 
-class _PortfolioLoaded extends ConsumerWidget {
+enum _PositionSortOption {
+  biggestWinner,
+  biggestLoser,
+  size,
+  risk,
+}
+
+class _PortfolioLoaded extends ConsumerStatefulWidget {
   const _PortfolioLoaded({
+    required this.summaryKey,
+    required this.riskKey,
+    required this.positionsKey,
     required this.snapshot,
     required this.address,
   });
 
+  final GlobalKey summaryKey;
+  final GlobalKey riskKey;
+  final GlobalKey positionsKey;
   final PortfolioSnapshot snapshot;
   final String address;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_PortfolioLoaded> createState() => _PortfolioLoadedState();
+}
+
+class _PortfolioLoadedState extends ConsumerState<_PortfolioLoaded> {
+  _PositionSortOption _sortOption = _PositionSortOption.biggestWinner;
+
+  @override
+  Widget build(BuildContext context) {
+    final snapshot = widget.snapshot;
+    final address = widget.address;
     final marketBySymbol = ref.watch(marketTickerMapProvider);
+    final sortedPositions = [...snapshot.positions]..sort((a, b) {
+      return switch (_sortOption) {
+        _PositionSortOption.biggestWinner => b.unrealizedPnl.compareTo(a.unrealizedPnl),
+        _PositionSortOption.biggestLoser => a.unrealizedPnl.compareTo(b.unrealizedPnl),
+        _PositionSortOption.size => b.size.abs().compareTo(a.size.abs()),
+        _PositionSortOption.risk =>
+          a.liquidationDistancePercent.compareTo(b.liquidationDistancePercent),
+      };
+    });
 
     return Column(
       children: [
         TerminalCard(
+          key: widget.summaryKey,
           padding: const EdgeInsets.all(12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -259,8 +350,9 @@ class _PortfolioLoaded extends ConsumerWidget {
                 children: [
                   Expanded(
                     flex: 2,
-                    child: Text(
-                      _formatCurrency(snapshot.summary.netEquity),
+                    child: PriceFlashText(
+                      value: snapshot.summary.netEquity,
+                      text: _formatCurrency(snapshot.summary.netEquity),
                       style: const TextStyle(
                         fontSize: 28,
                         fontWeight: FontWeight.w800,
@@ -286,18 +378,26 @@ class _PortfolioLoaded extends ConsumerWidget {
                 style: TextStyle(color: AppColors.textMuted),
               ),
               const SizedBox(height: 14),
-              _BarMetric(
-                label: 'MARGIN USAGE',
-                valueLabel: '${snapshot.summary.marginUsagePercent.toStringAsFixed(1)}%',
-                value: (snapshot.summary.marginUsagePercent / 100).clamp(0, 1).toDouble(),
-                color: AppColors.warning,
-              ),
-              const SizedBox(height: 10),
-              _BarMetric(
-                label: 'LIQ BUFFER',
-                valueLabel: '${snapshot.summary.liquidationBufferPercent.toStringAsFixed(1)}%',
-                value: (snapshot.summary.liquidationBufferPercent / 100).clamp(0, 1).toDouble(),
-                color: AppColors.loss,
+              Container(
+                key: widget.riskKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _BarMetric(
+                      label: 'MARGIN USAGE',
+                      valueLabel: '${snapshot.summary.marginUsagePercent.toStringAsFixed(1)}%',
+                      value: (snapshot.summary.marginUsagePercent / 100).clamp(0, 1).toDouble(),
+                      color: AppColors.warning,
+                    ),
+                    const SizedBox(height: 10),
+                    _BarMetric(
+                      label: 'LIQ BUFFER',
+                      valueLabel: '${snapshot.summary.liquidationBufferPercent.toStringAsFixed(1)}%',
+                      value: (snapshot.summary.liquidationBufferPercent / 100).clamp(0, 1).toDouble(),
+                      color: AppColors.loss,
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
               Wrap(
@@ -319,6 +419,11 @@ class _PortfolioLoaded extends ConsumerWidget {
                     value: _formatCurrency(snapshot.summary.totalNotional),
                     color: AppColors.primary,
                   ),
+                  _InlineMetric(
+                    label: 'RISK',
+                    value: _riskLabel(snapshot),
+                    color: _riskColor(snapshot),
+                  ),
                 ],
               ),
               const SizedBox(height: 8),
@@ -330,8 +435,39 @@ class _PortfolioLoaded extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 10),
+        Container(
+          key: widget.positionsKey,
+          alignment: Alignment.centerLeft,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _PositionSortChip(
+                label: 'Biggest Winner',
+                selected: _sortOption == _PositionSortOption.biggestWinner,
+                onTap: () => setState(() => _sortOption = _PositionSortOption.biggestWinner),
+              ),
+              _PositionSortChip(
+                label: 'Biggest Loser',
+                selected: _sortOption == _PositionSortOption.biggestLoser,
+                onTap: () => setState(() => _sortOption = _PositionSortOption.biggestLoser),
+              ),
+              _PositionSortChip(
+                label: 'Size',
+                selected: _sortOption == _PositionSortOption.size,
+                onTap: () => setState(() => _sortOption = _PositionSortOption.size),
+              ),
+              _PositionSortChip(
+                label: 'Risk',
+                selected: _sortOption == _PositionSortOption.risk,
+                onTap: () => setState(() => _sortOption = _PositionSortOption.risk),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
         _PositionTable(
-          positions: snapshot.positions,
+          positions: sortedPositions,
           marketBySymbol: marketBySymbol,
         ),
         const SizedBox(height: 10),
@@ -404,7 +540,16 @@ class _PositionTable extends StatelessWidget {
                       ),
                       Expanded(child: _ValueCell(position.size.toStringAsFixed(4))),
                       Expanded(child: _ValueCell(_formatCompactCurrency(position.entryPrice))),
-                      Expanded(child: _ValueCell(_formatCompactCurrency(position.markPrice))),
+                      Expanded(
+                        child: PriceFlashText(
+                          value: position.markPrice,
+                          text: _formatCompactCurrency(position.markPrice),
+                          style: const TextStyle(
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
                       Expanded(
                         child: _ValueCell(
                           _formatSignedCurrency(position.unrealizedPnl),
@@ -420,6 +565,27 @@ class _PositionTable extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _PositionSortChip extends StatelessWidget {
+  const _PositionSortChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => onTap(),
     );
   }
 }
@@ -656,4 +822,24 @@ String _walletStateErrorMessage(Object error) {
     return 'Unable to load portfolio.\nThis wallet may not have an active Hyperliquid portfolio yet.';
   }
   return 'Unable to load portfolio.\n$raw';
+}
+
+String _riskLabel(PortfolioSnapshot snapshot) {
+  if (snapshot.summary.marginUsagePercent >= 75 ||
+      snapshot.summary.liquidationBufferPercent <= 10) {
+    return 'HIGH';
+  }
+  if (snapshot.summary.marginUsagePercent >= 45 ||
+      snapshot.summary.liquidationBufferPercent <= 20) {
+    return 'MED';
+  }
+  return 'LOW';
+}
+
+Color _riskColor(PortfolioSnapshot snapshot) {
+  return switch (_riskLabel(snapshot)) {
+    'HIGH' => AppColors.loss,
+    'MED' => AppColors.warning,
+    _ => AppColors.profit,
+  };
 }

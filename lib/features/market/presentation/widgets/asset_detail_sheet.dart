@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../shared/presentation/widgets/price_flash_text.dart';
 import '../../../../shared/presentation/widgets/sparkline.dart';
 import '../../../../shared/presentation/widgets/terminal_card.dart';
 import '../../presentation/providers/market_providers.dart';
@@ -56,6 +57,7 @@ class _AssetDetailSheetState extends ConsumerState<AssetDetailSheet> {
     final liveMarket = ref.watch(marketTickerMapProvider)[widget.symbol] ?? widget.market;
     final position = widget.position;
     final symbol = widget.symbol;
+    final markPrice = liveMarket?.lastPrice ?? position?.markPrice ?? 0;
     final isPositive = liveMarket?.isPositive ?? position?.isProfit ?? true;
     final changeColor = isPositive ? AppColors.profit : AppColors.loss;
     final metrics = <Widget>[
@@ -70,6 +72,14 @@ class _AssetDetailSheetState extends ConsumerState<AssetDetailSheet> {
           label: 'ENTRY',
           value: _formatCompactCurrency(position.entryPrice),
           color: AppColors.textPrimary,
+        ),
+      if (position != null)
+        _DetailMetric(
+          label: 'MARK VS ENTRY',
+          value: _formatMarketPercent(
+            _markVsEntryPercent(markPrice, position.entryPrice),
+          ),
+          color: markPrice >= position.entryPrice ? AppColors.profit : AppColors.loss,
         ),
       if (liveMarket != null)
         _DetailMetric(
@@ -94,6 +104,16 @@ class _AssetDetailSheetState extends ConsumerState<AssetDetailSheet> {
           label: 'LIQ PX',
           value: _formatCompactCurrency(position!.liquidationPrice!),
           color: AppColors.loss,
+        ),
+      if (position?.liquidationPrice != null)
+        _DetailMetric(
+          label: 'LIQ DIST',
+          value: '${position!.liquidationDistancePercent.toStringAsFixed(1)}%',
+          color: position.liquidationDistancePercent <= 10
+              ? AppColors.loss
+              : position.liquidationDistancePercent <= 20
+                  ? AppColors.warning
+                  : AppColors.profit,
         ),
       if (position != null)
         _DetailMetric(
@@ -149,13 +169,44 @@ class _AssetDetailSheetState extends ConsumerState<AssetDetailSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (liveMarket?.fundingRate != null)
+                        _TrendBadge(
+                          label: 'FUNDING',
+                          value: '${liveMarket!.fundingRate!.toStringAsFixed(4)}%',
+                          color: liveMarket.fundingRate! >= 0
+                              ? AppColors.warning
+                              : AppColors.loss,
+                        ),
+                      if (liveMarket?.openInterest != null)
+                        _TrendBadge(
+                          label: 'OI',
+                          value: _formatAbbrev(liveMarket!.openInterest!),
+                          color: AppColors.accent,
+                        ),
+                      _TrendBadge(
+                        label: 'FEED',
+                        value: 'LIVE',
+                        color: AppColors.profit,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
                         child: _DetailMetric(
                           label: 'MARK',
-                          value: _formatCompactCurrency(
-                            liveMarket?.lastPrice ?? position?.markPrice ?? 0,
+                          valueWidget: PriceFlashText(
+                            value: markPrice,
+                            text: _formatCompactCurrency(markPrice),
+                            style: const TextStyle(
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                           color: AppColors.textPrimary,
                         ),
@@ -173,13 +224,13 @@ class _AssetDetailSheetState extends ConsumerState<AssetDetailSheet> {
                   ),
                   const SizedBox(height: 12),
                   SizedBox(
-                    height: 56,
+                    height: 96,
                     width: double.infinity,
                     child: Sparkline(
                       points: liveMarket?.buildSparkline() ??
                           const [1, 1.1, 1.2, 1.1, 1.3, 1.5, 1.4],
                       color: changeColor,
-                      height: 56,
+                      height: 96,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -325,13 +376,15 @@ class _LiveTickTape extends StatelessWidget {
 class _DetailMetric extends StatelessWidget {
   const _DetailMetric({
     required this.label,
-    required this.value,
     required this.color,
+    this.value,
+    this.valueWidget,
   });
 
   final String label;
-  final String value;
+  final String? value;
   final Color color;
+  final Widget? valueWidget;
 
   @override
   Widget build(BuildContext context) {
@@ -347,14 +400,59 @@ class _DetailMetric extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        Text(
-          value,
-          style: TextStyle(
-            color: color,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+        valueWidget ??
+            Text(
+              value ?? '',
+              style: TextStyle(
+                color: color,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
       ],
+    );
+  }
+}
+
+class _TrendBadge extends StatelessWidget {
+  const _TrendBadge({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        border: Border.all(color: color.withValues(alpha: 0.45)),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$label ',
+            style: const TextStyle(
+              color: AppColors.textMuted,
+              fontSize: 11,
+              letterSpacing: 0.8,
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -389,4 +487,9 @@ String _formatAbbrev(double value) {
     return '${(value / 1000).toStringAsFixed(2)}K';
   }
   return value.toStringAsFixed(2);
+}
+
+double _markVsEntryPercent(double mark, double entry) {
+  if (entry == 0) return 0;
+  return ((mark - entry) / entry) * 100;
 }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../shared/presentation/widgets/price_flash_text.dart';
 import '../../../../shared/presentation/widgets/sparkline.dart';
 import '../../../../shared/presentation/widgets/terminal_card.dart';
 import '../../../market/domain/entities/market_ticker.dart';
@@ -57,6 +58,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final marketTickersAsync = ref.watch(marketTickersProvider);
     final portfolioAsync = ref.watch(activePortfolioSnapshotProvider);
     final settings = ref.watch(appSettingsProvider);
+    final recentWallets = ref.watch(recentWalletsProvider);
+    final connectionStatus = ref.watch(marketConnectionStatusProvider);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 18, 12, 120),
@@ -150,6 +153,34 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   style: const TextStyle(color: AppColors.profit),
                 ),
               ],
+              if (recentWallets.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'RECENT WALLETS',
+                  style: TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 12,
+                    letterSpacing: 1.0,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: recentWallets
+                      .map(
+                        (address) => ActionChip(
+                          label: Text(_compactAddress(address)),
+                          onPressed: () {
+                            _controller.text = address;
+                            ref.read(activeWalletAddressProvider.notifier).setAddress(address);
+                            ref.read(shellTabIndexProvider.notifier).setIndex(2);
+                          },
+                        ),
+                      )
+                      .toList(),
+                ),
+              ],
             ],
           ),
         ),
@@ -173,7 +204,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 title: 'Net Equity',
                 subtitle: 'Live account value with portfolio summary and withdrawable balance.',
                 accent: AppColors.primary,
-                onTap: () => ref.read(shellTabIndexProvider.notifier).setIndex(2),
+                onTap: () {
+                  ref.read(portfolioFocusProvider.notifier).focus(PortfolioFocusTarget.summary);
+                  ref.read(shellTabIndexProvider.notifier).setIndex(2);
+                },
               ),
             ),
             const SizedBox(width: 10),
@@ -182,7 +216,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 title: 'Open Positions',
                 subtitle: 'Tap positions for mark, funding, volume, and liquidation context.',
                 accent: AppColors.profit,
-                onTap: () => ref.read(shellTabIndexProvider.notifier).setIndex(2),
+                onTap: () {
+                  ref.read(portfolioFocusProvider.notifier).focus(PortfolioFocusTarget.positions);
+                  ref.read(shellTabIndexProvider.notifier).setIndex(2);
+                },
               ),
             ),
             const SizedBox(width: 10),
@@ -191,7 +228,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 title: 'Risk Monitor',
                 subtitle: 'Margin usage, leverage, and liquidation proximity in one view.',
                 accent: AppColors.warning,
-                onTap: () => ref.read(shellTabIndexProvider.notifier).setIndex(2),
+                onTap: () {
+                  ref.read(portfolioFocusProvider.notifier).focus(PortfolioFocusTarget.risk);
+                  ref.read(shellTabIndexProvider.notifier).setIndex(2);
+                },
               ),
             ),
           ],
@@ -200,23 +240,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         portfolioAsync.when(
           data: (snapshot) {
             if (snapshot == null || activeWallet == null) {
-              return const _StatusPanel(
-                status: 'idle',
-                latency: 'standby',
+              return _StatusPanel(
+                status: connectionStatus,
+                latency: connectionStatus == 'connected' ? 'low' : 'standby',
                 wallet: 'not loaded',
               );
             }
             return _StatusPanel(
-              status: 'live',
-              latency: 'low',
+              status: connectionStatus,
+              latency: connectionStatus == 'connected' ? 'low' : 'syncing',
               wallet: _compactAddress(activeWallet),
               netEquity: _formatCurrency(snapshot.summary.netEquity),
               marginUsage: '${snapshot.summary.marginUsagePercent.toStringAsFixed(1)}%',
               positions: '${snapshot.positions.length}',
             );
           },
-          loading: () => const _StatusPanel(
-            status: 'loading',
+          loading: () => _StatusPanel(
+            status: connectionStatus,
             latency: 'syncing',
             wallet: 'resolving wallet',
           ),
@@ -268,8 +308,9 @@ class _LiveTickerStrip extends StatelessWidget {
                     ),
                     SizedBox(
                       width: 110,
-                      child: Text(
-                        _formatCompactCurrency(ticker.lastPrice),
+                      child: PriceFlashText(
+                        value: ticker.lastPrice,
+                        text: _formatCompactCurrency(ticker.lastPrice),
                         style: const TextStyle(color: AppColors.textSecondary),
                       ),
                     ),
